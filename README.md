@@ -19,12 +19,20 @@ Optional: `npm run build && npm run preview` serves the optimised build with the
 |---|---|---|
 | Move | A D / arrows | Left stick / D-pad |
 | Jump (hold = higher) | Space, W | A |
-| Blade | J, or left click | X |
-| Dash (brief invulnerability) | Shift | B / LT |
-| Crouch (anchor in Erasure Winds) | S | stick down |
+| **Light attack** (1 damage, fast) | J, or left click | X |
+| **Heavy attack** (2 damage, longer reach, slow wind-up) | L, or right click | RB |
+| **Sprint** (uses stamina) | hold Ctrl | hold RT |
+| **Sprint lunge** | attack while sprinting | same |
+| **Plunge slam** | in the air: S + attack | stick down + X |
+| Dash (brief invulnerability, uses stamina) | Shift | B / LT |
+| Crouch (anchor in Erasure Winds, faster stamina regen) | S | stick down |
 | Speak / touch mask / **hold** lever | E (hold) | Y (hold) |
-| Pause · NPC Brain Inspector | Esc · F2 | Start · Back |
+| Pause · NPC Brain Inspector · hit boxes | Esc · F2 · F4 | Start · Back |
+Attacks, sprint and dash share **one stamina pool**. See `docs/FEATURES.md`.
 In conversation: type anything, pick a thought, or speak (🎤 / X). Esc / B leaves. Home screen → Settings has resolution, render quality, grain, audio output & input device, brain mode.
+
+## Documentation
+`docs/ARCHITECTURE.md` (how it is built) · `docs/FEATURES.md` (every mechanic and number) · `docs/pitch/` (the judges deck, .pptx and .pdf) · `docs/SKINS.md` (drop-in art) · `docs/WORKFLOW.md` (two-dev branch flow)
 
 ## Progress showcase
 Screenshots of every key moment plus animated clips: **[docs/PROGRESS.md](docs/PROGRESS.md)**. Regenerate them any time with the game running:
@@ -64,6 +72,7 @@ HUD: life bar (bottom-left, hidden when full), the Unmaking meter (bottom-right)
 | **Puzzle 2 · The Weight of Trust** (Marrow) | Live trust score; ≥60 he holds his lever (`DROP_BRIDGE`), you hold yours (hold E); threaten him (<30) and he cuts the rope: the bridge collapses and an emergency shard-parkour route appears |
 | Sera (the Forgotten Scholar) | Conversation + lore; trust ≥50 → `JOIN_BOSS_FIGHT` |
 | **The First Discard** + shared memory | Opens by quoting what you actually did; shockwave rush; allies change the fight (Vane shatters its shield, Marrow slows the static, Sera slows the waves) |
+| **Puzzle 3 · The Inverted Hourglass** (Sera's trial) | Two lanes (ground and raised blocks). One lane grows spikes; the next lane flickers, then they swap. Stand where the spikes are not. Non-lethal damage, so it teaches instead of punishing |
 | **Puzzle 4 · Lock of the Clean Slate** | The Arbiter asks *"Why do you refuse to be erased?"* and weighs your answer against trust, threats, deaths, hesitation → **Ending A / B / C** |
 | **AI blueprint**: JSON `{dialogue, emotion, trust_delta, world_action, memory_entry}`, telemetry, shared memory, Brain Inspector | Yes (see below) |
 

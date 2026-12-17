@@ -1,0 +1,57 @@
+# Feature guide (every mechanic and number)
+
+## Controls
+| Action | Keyboard / mouse | Controller | Cost |
+|---|---|---|---|
+| Move | A D / arrows | Left stick, D-pad | free |
+| Jump (hold = higher, coyote time 0.1 s, buffered 0.12 s) | Space, W | A | free |
+| Crouch / anchor in wind | S | stick down | free (regen x1.35) |
+| Light attack | J, left click | X | 14 |
+| Heavy attack | L, right click | RB | 28 |
+| Sprint (x1.55 speed) | hold Ctrl | hold RT | 15 per second |
+| Sprint lunge | attack while sprinting | same | 18 |
+| Plunge slam | in the air: S + attack | stick down + X | 22 |
+| Dash (i-frames 0.17 s) | Shift | B, LT | 20 |
+| Speak, touch mask, hold lever | E | Y | free |
+| Pause, NPC Brain Inspector, hit boxes | Esc, F2, F4 | Start, Back | |
+
+## Stamina
+One shared pool of 100. It starts refilling 0.55 s after you last spent any. Run it to zero and you are **winded**: no sprint, attack or dash until it recovers to 30. The bar appears under LIFE only when it is not full, flashes white when an action is refused, and a hint explains it the first time you get low. Adaptive help (after repeated deaths) refills faster.
+
+## Attacks
+| Type | How | Damage | Reach | Timeline (wind-up / active / recover) | Notes |
+|---|---|---|---|---|---|
+| Light | tap | 1 | 1.75 m | 0.12 / 0.13 / 0.26 s | Turns aside a lunge (parry window) |
+| Heavy | tap, slow | 2 | 2.25 m | 0.34 / 0.16 / 0.50 s | Charge glow on the hero, bigger arc, more knockback |
+| Sprint lunge | attack while sprinting | 1 | 2.2 m | 0.07 / 0.17 / 0.40 s | Dashes forward at 9.5 m/s |
+| Plunge | air + down + attack | 2 | below you, then 3.6 m wide on landing | until you land | Slam ring, dust, hit-stop |
+
+Hollowed Stalkers have **3 HP** and show a bar once engaged or hurt. The boss shows a shield bar and three Seal pips. Damage numbers float up from every hit (crits are larger), and the damage you take is shown above the hero.
+
+## Hit boxes
+Hero hurt box 0.44 x 1.28 m, stalker 0.44 x 1.24 m. An attack's box exists only during its **active** frames. One swing hits each enemy once. Press **F4** to see them live.
+
+## Puzzles
+1. **Mirror Gate** (Vane): free-text conversation. Catch his lie about the Festival, he names the true mask.
+2. **Weight of Trust** (Marrow): trust 60 or more and he holds his lever while you hold yours. Threaten him and the bridge collapses (an alternate parkour route opens).
+3. **Inverted Hourglass** (Sera's trial, new): six cells of 3.2 m, alternating ground and raised blocks. Spikes grow in one lane, the other lane flickers for the last second, then they swap (every 3.4 s). Spikes hurt (30), they do not kill. A giant hourglass overhead drains as the flip approaches. Sera knows the rule and the AI telemetry includes the current lane.
+4. **Lock of the Clean Slate** (the Arbiter): your final answer picks the ending.
+
+Other hazards: crumbling Memory Shards, Pendulum Bells (dash through), Erasure Winds (crouch), falling rubble, the Unmaking (lethal wall that speeds up when you stand still).
+
+## Onboarding (first run, about 60 seconds, skippable)
+1. **Welcome**: three ideas only (run forward, talk to everyone, fight smart).
+2. **Try the controls**: every key lights up as you press it (keyboard, mouse or controller, detected automatically), with a counter.
+3. **Three bars**: animated LIFE, STAMINA and UNMAKING with one sentence each.
+4. **Make it comfortable**: Gentle / Standard / Intense presets, volume, screen shake, adaptive help, shader effects, spoken replies. Applied live.
+
+Afterwards hints appear **only at the moment of need** (move, jump, sprint, blade, heavy, stamina, dash, crouch, speak, hourglass) and vanish when you do the thing. `Title -> Guided tour` replays it. Comfort choices persist.
+
+## Comfort and accessibility
+Screen shake slider (0 to 100 %), shader effects off switch (also disables the lightning flash), film grain, render scale for weaker machines, adaptive assist (can be turned off), supportive death whispers, infinite checkpoints, all hints device-aware, full controller support, no time pressure inside conversations.
+
+## Environment
+Layered Limbo-style scenery: far and mid skyline with godrays, two fog banks, hanging chains, light beams, upward rain (denser deeper in the level and near the Unmaking), fireflies that thin out as the static approaches, rare distant lightning with thunder, a glitching Unmaking wall, flickering lanterns, a living vignette. Zones change the camera zoom and the mood.
+
+## Character art
+The artist's sprite sheet is the default hero (`hero-sheet` skin). F3 cycles styles live. See `docs/SKINS.md`.

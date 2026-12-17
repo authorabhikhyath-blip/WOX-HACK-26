@@ -37,3 +37,15 @@ Searched the connector directory for game development, sprites, animation, sound
 ## Ideas that fit later
 - Free skeletal tools: Spine/DragonBones need paid or export steps; our `parts` mode covers the same need for free.
 - More Pixi filters are available (e.g. `old-film`, `crt`, `kawase-blur`): same import pattern as in `view/world.ts`.
+
+## Components and libraries used instead of writing from scratch
+| Need | Used | Why |
+|---|---|---|
+| Rendering and shader filters | PixiJS v8, `pixi-filters` (godray, glitch, shockwave, zoom-blur) | GPU 2D, ready-made Limbo-style effects |
+| Physics | planck.js (Box2D port) | joints, ropes, stable stacking, deterministic fixed step |
+| Fonts | `@fontsource/cormorant-garamond`, `@fontsource/jost` | self-hosted, no CDN at demo time |
+| Speech | Web Speech API | free, in the browser, no key |
+| NPC language | OpenRouter free models behind a server proxy | zero cost, key never in the client |
+| Sprite background removal | `scipy.ndimage` flood fill | no paid tool |
+| Pitch deck | `pptxgenjs` | native .pptx with the game's theme |
+| Game-feel rules | hit-stop, trauma shake, squash and stretch, coyote time, input buffering | from public game-feel write-ups (see `docs/PSYCHOLOGY.md`) |

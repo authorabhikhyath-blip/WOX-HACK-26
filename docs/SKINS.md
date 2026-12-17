@@ -59,3 +59,9 @@ Optional `anchor` ([0.5,1] = bottom centre) and `flip: true` if the art faces le
 1. `npm run validate` shows no errors for your folder (it checks files exist, are PNGs, and sizes).
 2. In game: idle, run, jump (hold = higher), slash (J), dash (Shift), crouch (S), get hit, die. Press **F3** to compare against the other styles.
 3. Add a one-line `note` in `skin.json` if there is anything the team should know.
+
+## Extra frame states (new)
+Besides `idle run jump fall slash dash hurt crouch` a frames skin may define `sprint`, `heavy`, `sprintSlash`, `plunge`, and an `_armed` variant of any state (`idle_armed`, `run_armed`...) used once the hero holds the blade. Missing states fall back (`heavy -> slash`, `sprintSlash -> slash`, `plunge -> fall`, `sprint -> run`, `X_armed -> X`). **Attack states play by swing progress**, so list the frames in order: wind-up, strike, follow-through.
+
+### Turning a sprite sheet into a skin
+`python3 tools/make-skin-from-sheet.py art/source/hero_sheet.png` cuts the 6 x 5 grid, removes the white background (flood fill, so the eyes stay), aligns every frame on a common canvas and writes `public/skins/hero-sheet/`. Edit the `MAP` at the top of the script to change which cell feeds which state. Source sheets live in `art/source/`.
