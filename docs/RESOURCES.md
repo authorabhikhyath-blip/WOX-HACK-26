@@ -31,6 +31,9 @@ Found via itch.io search through Firecrawl. **None are bundled**; download them 
 ## MCP / connector search (what exists, honestly)
 Searched the connector directory for game development, sprites, animation, sound and image generation. There is **no connected game-asset MCP**; matches were video editors, sandbox VMs and a literature search. What did work: **Firecrawl** (web search, the itch.io and CraftPix asset catalogs, PixiJS docs) and **Notion** (connected). The ElevenLabs connector is available but intentionally **not used**, as requested.
 
+## Shared by the team
+- **[Claude-Code-Game-Studios](https://github.com/Donchitos/Claude-Code-Game-Studios)** (MIT): a Claude Code project *template* with 49 specialist agents, 75 workflow skills (`/prototype`, design docs, reviews, sprint planning) and hooks. It is built to **start a new project from**, with its own folder layout (`design/`, `production/`, `.claude/`), so we did **not** merge it into this repo. Worth borrowing: its one-page game brief and design-doc templates, its idea of a review pass by role (design, art, QA) before milestones, and `/prototype` for fast one-off experiments. Best use: the other dev runs it in a **separate scratch folder** to draft story/design docs, then copies the results into `docs/story/`.
+
 ## Ideas that fit later
 - Free skeletal tools: Spine/DragonBones need paid or export steps; our `parts` mode covers the same need for free.
 - More Pixi filters are available (e.g. `old-film`, `crt`, `kawase-blur`): same import pattern as in `view/world.ts`.
