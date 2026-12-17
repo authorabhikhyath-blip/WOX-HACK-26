@@ -1,32 +1,76 @@
-# The Long Walk — Beyond Scripted NPCs (WOX-HACK-26 · PS 9.11)
+# THE SEVERANCE — FORWARD ONLY
+**WoxHack · Problem Statement 9.11 "Beyond Scripted NPCs"**
 
-Pixel stick-figure RPG-platformer where every NPC (and your pet fox-spirit Pixel) is an AI *mind*:
-persona + grounded lore + memory + trust + allowed actions. Plan & reasoning: [`docs/PLAN.md`](docs/PLAN.md).
+A Limbo-style monochrome puzzle-platformer. The story is by the team's story devs (`docs/` + the script they wrote);
+this repo is the engine and the AI NPC system. Every soul in the Afterworld is a **mind**: persona + secret + live game telemetry +
+**shared world memory** → a structured JSON decision that changes the game (open a gate, drop a bridge, join the boss fight).
 
-## Run
+## Run it (Windows/macOS/Linux, Node 20+, Chrome or Edge)
 ```bash
 npm install
-cp .env.example .env      # put your OpenRouter key in OPENROUTER_API_KEY (free models are auto-discovered)
-npm run dev               # http://localhost:8080  (use Chrome or Edge)
+cp .env.example .env        # add OPENROUTER_API_KEY (free key at openrouter.ai/keys)
+npm run dev                 # http://localhost:8080
 ```
-No key / no internet? The game still works: NPCs fall back to the offline brain automatically.
+No key, no internet? It still works: NPCs fall back to a deterministic rules brain automatically.
+Optional: `npm run build && npm run preview` serves the optimised build with the same AI proxy.
 
 ## Controls
 | | Keyboard / mouse | Controller |
 |---|---|---|
 | Move | A D / arrows | Left stick / D-pad |
-| Jump (hold = higher) | Space W | A |
-| Attack | J X / left click | X / RT |
-| Talk | E (near NPC; anywhere = Pixel) | Y |
-| Command Pixel | Q / right click | LB RB |
-| Pause / Mind Inspector | Esc / F2 | Start / Back |
-In dialogue: pick a suggested question, type, or speak (🎤). Controller: D-pad + A, X = speak, B = leave.
+| Jump (hold = higher) | Space, W | A |
+| Blade | J, or left click | X |
+| Dash (brief invulnerability) | Shift | B / LT |
+| Crouch (anchor in Erasure Winds) | S | stick down |
+| Speak / touch mask / **hold** lever | E (hold) | Y (hold) |
+| Pause · NPC Brain Inspector | Esc · F2 | Start · Back |
+In conversation: type anything, pick a thought, or speak (🎤 / X). Esc / B leaves. Home screen → Settings has resolution, render quality, grain, audio output & input device, brain mode.
 
-## Where the story devs edit
-- `src/content/npcs.json` — NPC cards (persona, lore facts, topics, allowed actions, voice).
-- `src/content/world.ts` — zones, platforms, enemies, NPC positions, checkpoints.
+## What is in the MVP (mapped to the story doc)
+| Doc | Implemented |
+|---|---|
+| Prologue, title card, forward-only premise | Skippable typed cinematic over rising lanterns |
+| **The Unmaking** (static wall, standing still speeds it up, dialogue never fully pauses it) | Creeping wall with per-zone speed; idle penalty; slowed (never frozen until it is close) during chats |
+| **Memory Shards**, **Pendulum Bells**, **Erasure Winds**, **Hollowed Stalkers** | All four: crumbling slabs, chiming bells (dash through), gusts (crouch to anchor), sprinting stalkers (parry/slash) |
+| Blade, dash, **health bar** (not lives), **infinite lives via lantern checkpoints** | Yes; health fades out when full; heals at lanterns; instant respawn |
+| **Puzzle 1 · Mirror of Borrowed Words** (Vane) | Free-text conversation; catch his lie about the Festival (every 3 years, midnight); he then `OPEN_GATE`s and names the true mask. Touch a wrong mask and the static surges |
+| **Puzzle 2 · The Weight of Trust** (Marrow) | Live trust score; ≥60 he holds his lever (`DROP_BRIDGE`), you hold yours (hold E); threaten him (<30) and he cuts the rope: the bridge collapses and an emergency shard-parkour route appears |
+| Sera (the Forgotten Scholar) | Conversation + lore; trust ≥50 → `JOIN_BOSS_FIGHT` |
+| **The First Discard** + shared memory | Opens by quoting what you actually did; shockwave rush; allies change the fight (Vane shatters its shield, Marrow slows the static, Sera slows the waves) |
+| **Puzzle 4 · Lock of the Clean Slate** | The Arbiter asks *"Why do you refuse to be erased?"* and weighs your answer against trust, threats, deaths, hesitation → **Ending A / B / C** |
+| **AI blueprint**: JSON `{dialogue, emotion, trust_delta, world_action, memory_entry}`, telemetry, shared memory, Brain Inspector | Yes (see below) |
 
-## AI architecture
-`src/game/ai/mind.ts` builds each turn: persona + retrieved lore (only facts the NPC may state) + memory + trust + game state →
-`vite/openrouter.mjs` (server-side key, free-model failover across different providers) → JSON validation → action allow-list →
-memory/trust update. Any failure falls through to the offline brain. Press **F2** to see lore retrieved, memory, raw model output, provider and latency.
+### Deliberate differences from the doc
+- **Art:** the doc says 16-bit pixel art with red accents; we were directed to **strict black-and-white, non-pixelated Limbo style**. A *Red accent* toggle in Settings restores red for the ribbon, danger and the Seal.
+- **Puzzle 3 (Inverted Hourglass)** is not built (the doc's own 8-hour plan lists Vane, Marrow and the boss as the MVP). Sera is playable as an NPC.
+- While a conversation is open, enemies hold and rubble pauses (the static keeps creeping), so chatting is tense but not unfair.
+
+## AI architecture (`src/game/ai/mind.ts`, `vite/openrouter.mjs`)
+```
+player words ─► context: persona + secret + retrieved lore + LIVE TELEMETRY (hp, distance_to_static_wall, deaths, puzzle state)
+                         + SHARED WORLD MEMORY (what the player promised/threatened to every NPC)
+             ─► cloud: local proxy (key stays server-side) → hedged request across DIFFERENT free OpenRouter models
+                       (auto-discovered; rejects truncated/invalid JSON and fails over)
+             ─► rules guard: strong puzzle events (caught lie, threat, honest promise) can't be under-reported by a weak model
+             ─► validator: clamp trust_delta, gate world_action on trust, allow-list per NPC
+             ─► commit: trust meter, shared memory, **world_action → game state**
+   any failure ─► deterministic offline brain (same contract), so the demo never dies
+```
+Press **F2** for the NPC Brain Inspector: live telemetry fed to the prompt, trust meter, emotion, world_action, `memory_entry`, shared-memory log, retrieved lore, raw model output, provider/model/latency.
+
+## Tests (judging asks for "testing with realistic scenarios")
+```bash
+npm test            # headless physics playthrough + NPC eval harness
+```
+- `tests/sim.test.ts`: a bot plays the whole level in the simulation (shards, stalkers, gate action, bells, wind, Marrow bridge, boss, Arbiter).
+- `tests/npc-eval.test.ts`: 15 probes: understanding, trust dynamics, grounding, prompt-injection resistance, action gating, shared-memory recall, endings.
+
+## Where the team edits
+- `src/content/npcs.json`: personas, secrets, lore, opening lines, chips, allowed actions, voices.
+- `src/game/levels/severance.ts`: zones, obstacle placement, NPC spots, checkpoints.
+- `src/game/sim/core.ts`: feel and damage tuning (`TUNE`).
+- `src/game/view/*`: the Limbo render stack (layered blurred silhouettes, fog, beams, grain, vignette, grayscale lock).
+
+## Tech
+PixiJS v8 (render + per-layer filters) · planck.js (Box2D) physics · TypeScript · Vite · WebAudio-synthesised sound (no assets, no music) ·
+Web Speech API (NPC voices + voice input) · OpenRouter free models.

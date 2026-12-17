@@ -1,47 +1,10 @@
 import { defineConfig } from 'vite';
+import { openrouterPlugin } from './openrouter.mjs';
 
-const phasermsg = () => {
-    return {
-        name: 'phasermsg',
-        buildStart() {
-            process.stdout.write(`Building for production...\n`);
-        },
-        buildEnd() {
-            const line = "---------------------------------------------------------";
-            const msg = `❤️❤️❤️ Tell us about your game! - games@phaser.io ❤️❤️❤️`;
-            process.stdout.write(`${line}\n${msg}\n${line}\n`);
-            
-            process.stdout.write(`✨ Done ✨\n`);
-        }
-    }
-}   
-
+// `npm run build` then `npm run preview` serves the optimised game WITH the same /api/npc proxy.
 export default defineConfig({
     base: './',
-    logLevel: 'warning',
-    build: {
-        rollupOptions: {
-            output: {
-                manualChunks: {
-                    phaser: ['phaser']
-                }
-            }
-        },
-        minify: 'terser',
-        terserOptions: {
-            compress: {
-                passes: 2
-            },
-            mangle: true,
-            format: {
-                comments: false
-            }
-        }
-    },
-    server: {
-        port: 8080
-    },
-    plugins: [
-        phasermsg()
-    ]
+    plugins: [openrouterPlugin()],
+    build: { chunkSizeWarningLimit: 1500, rollupOptions: { output: { manualChunks: { pixi: ['pixi.js'], planck: ['planck'] } } } },
+    preview: { port: 8080 },
 });

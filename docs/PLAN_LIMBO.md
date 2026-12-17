@@ -166,3 +166,11 @@ Silent by default; chattiness setting kept. Precedent: *Never Alone*'s fox.
 ## 11. Decisions I made (shout if you disagree)
 1. Pixi v8 + planck.js, drop Phaser. 2. Non-gory deaths (fade/ragdoll). 3. Health regen only at lanterns.
 4. Companion is a **moth**, not a fox. 5. No music; generated ambience only. 6. Title/story = placeholders for the story devs.
+
+
+---
+## Status update (MVP built)
+The plan above was executed: Pixi v8 + planck.js, monochrome render stack, health bar + lantern checkpoints, blade/dash combat.
+The story devs' script replaced my placeholder beats (moth companion, crate/rope puzzles): the level now follows their Severance
+design (Vane / Marrow / Sera / First Discard, the Unmaking, the four obstacle types, four puzzles, three endings).
+See `README.md` for the mapping and the deliberate differences (strict B&W vs the doc's red accent, Puzzle 3 not built).

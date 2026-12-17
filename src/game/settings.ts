@@ -6,6 +6,7 @@ export interface Settings {
   renderScale: number;      // 0.5..1 internal resolution (performance)
   grain: number;            // 0..1 film grain
   bloom: boolean;
+  accent: boolean;          // story-doc red accent (ribbon, danger, portal). Default OFF = strict black & white
   master: number; sfx: number; voice: number;
   ttsOn: boolean;
   micId: string; speakerId: string;
@@ -15,7 +16,7 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
-  windowRes: 'auto', renderScale: 1, grain: 0.6, bloom: true,
+  windowRes: 'auto', renderScale: 1, grain: 0.45, bloom: true, accent: false,
   master: 0.8, sfx: 0.7, voice: 0.9, ttsOn: true,
   micId: 'default', speakerId: 'default',
   shake: 0.7, chatty: 0.6, brain: 'auto',

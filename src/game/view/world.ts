@@ -1,0 +1,171 @@
+import { Application, Container, Graphics, Sprite, TilingSprite, NoiseFilter, ColorMatrixFilter } from 'pixi.js';
+import { buildBackdrop, Backdrop, makeGlow, makeVignette, makeBeam, rng } from './art';
+import { drawFigure, drawEyes } from './rig';
+import type { Level } from '../sim/level';
+import type { LevelDef } from '../levels/types';
+import { settings } from '../settings';
+
+export const VIEW_H = 13.5;           // metres visible vertically at zoom 1
+const GREYS = [0x000000, 0x050505];
+
+export interface Cam { x: number; y: number; zoom: number; shake: number }
+
+/** Renders a Level (pure sim) as a Limbo-style monochrome scene. Owns all Pixi display objects. */
+export class WorldView {
+  root = new Container(); world = new Container(); stat = new Graphics(); dyn = new Graphics(); glowLayer = new Container(); beams = new Container();
+  sky!: Sprite; far!: TilingSprite; mid!: TilingSprite; fogA!: TilingSprite; fogB!: TilingSprite; fg!: TilingSprite; hang!: TilingSprite; vignette!: Sprite;
+  glow = makeGlow(); beamTex = makeBeam(); glows: Sprite[] = []; backdrop?: Backdrop; W = 0; H = 0; S = 1; t = 0; noise = new NoiseFilter({ noise: 0.25, seed: 1 }); grey = new ColorMatrixFilter();
+  accent = 0xffffff; lightLevel = 1;
+
+  constructor(public app: Application, public def: LevelDef) {
+    this.root.addChild(this.world);
+    this.world.addChild(this.stat, this.dyn, this.glowLayer);
+    this.grey.matrix = [0.299, 0.587, 0.114, 0, 0, 0.299, 0.587, 0.114, 0, 0, 0.299, 0.587, 0.114, 0, 0, 0, 0, 0, 1, 0];
+    this.buildStatic();
+  }
+
+  resize(W: number, H: number) {
+    if (this.W === W && this.H === H && this.backdrop) return; this.W = W; this.H = H; this.S = H / VIEW_H;
+    const st = this.app.stage; st.removeChildren(); this.backdrop?.far.destroy(true);
+    const b = this.backdrop = buildBackdrop(W, H);
+    this.sky = new Sprite(b.sky); this.sky.width = W; this.sky.height = H;
+    this.far = new TilingSprite({ texture: b.far, width: W, height: H }); this.mid = new TilingSprite({ texture: b.mid, width: W, height: H });
+    this.fogA = new TilingSprite({ texture: b.fog, width: W, height: H }); this.fogB = new TilingSprite({ texture: b.fog, width: W, height: H });
+    this.fogA.alpha = 0.55; this.fogB.alpha = 0.7; this.fg = new TilingSprite({ texture: b.fg, width: W, height: H }); this.hang = new TilingSprite({ texture: b.hang, width: W, height: H });
+    this.hang.alpha = 0.95; this.vignette = new Sprite(makeVignette(W, H)); this.vignette.width = W; this.vignette.height = H;
+    this.beams.removeChildren(); for (let i = 0; i < 6; i++) { const s = new Sprite(this.beamTex); s.anchor.set(0.5, 0); s.blendMode = 'add'; s.alpha = 0.1; s.height = H * 1.25; s.width = W * (0.05 + (i % 3) * 0.03); s.skew.x = -0.35; this.beams.addChild(s); }
+    st.addChild(this.sky, this.far, this.mid, this.fogA, this.root, this.fogB, this.fg, this.hang, this.beams, this.vignette);
+    this.applyFilters();
+  }
+  applyFilters() { this.accent = settings.accent ? 0xd21f1f : 0xffffff; this.app.stage.filters = settings.accent ? [this.noise] : [this.noise, this.grey]; }
+
+  // ------------------------------------------------------------------ static scenery (built once per level definition)
+  private buildStatic() {
+    const g = this.stat; g.clear(); const r = rng(9); const def = this.def;
+    for (const c of def.ground) {
+      const pts = c.pts; const x0 = pts[0][0], x1 = pts[pts.length - 1][0]; const poly: number[] = [x0, 40];
+      for (let i = 0; i < pts.length - 1; i++) { const [ax, ay] = pts[i], [bx, by] = pts[i + 1]; const n = Math.max(1, Math.floor(Math.abs(bx - ax) / 0.6)); for (let k = 0; k <= n; k++) { const tt = k / n; poly.push(ax + (bx - ax) * tt, ay + (by - ay) * tt + (k > 0 && k < n ? (r() - 0.5) * 0.12 : 0)); } }
+      poly.push(x1, 40); g.poly(poly).fill(0x000000);
+      // ragged cliff face at the chain ends: broken steps descending
+      for (const [ex, dir] of [[x0, -1], [x1, 1]] as const) { if (Math.abs(ex) > 60 && ex < -20) continue; const top = pts[ex === x0 ? 0 : pts.length - 1][1]; const p2: number[] = [ex, top]; let cx = ex, cy = top; for (let k = 0; k < 9; k++) { cy += 0.9 + r() * 1.4; cx += dir * (r() * 1.2 - 0.2) * 0.6; p2.push(cx + dir * (0.3 + r() * 0.6), cy); } p2.push(ex + dir * 1.8, 40, ex, 40); g.poly(p2).fill(0x000000);
+        for (let k = 0; k < 6; k++) { g.poly([ex + dir * (0.2 + r() * 1.4), top + 0.4 + r() * 6, ex + dir * (0.8 + r() * 1.5), top + 0.8 + r() * 6, ex + dir * (0.4 + r()), top + 1.2 + r() * 7]).fill(0x000000); } }
+    }
+    // zone props: crumbling rails, pillars, arches, rubble, giant gear frames, mask arch
+    const gy = (x: number) => { for (const c of def.ground) if (x >= c.pts[0][0] && x <= c.pts[c.pts.length - 1][0]) return c.pts[0][1]; return -1; };
+    for (let x = -18; x < 266; x += 5 + r() * 9) {
+      const y = gy(x); if (y < 0) continue; const zone = x < 96 ? 0 : x < 200 ? 1 : 2; const pick = r();
+      if (zone === 0) { if (pick < 0.5) { for (let k = 0; k < 4; k++) if (r() > 0.25) g.rect(x + k * 0.8, y - 1.1 - r() * 0.5, 0.12, 1.3).fill(0x000000); g.rect(x - 0.2, y - 1.15, 3.6, 0.1).fill(0x000000); } else this.pillar(g, x, y, 0.5 + r() * 0.5, 2.5 + r() * 4, r); }
+      else if (zone === 1) { if (pick < 0.4) this.pillar(g, x, y, 0.7 + r() * 0.5, 3 + r() * 6, r); else if (pick < 0.7) this.gear(g, x, y - 2.6, 1.4 + r() * 1.2, r); else this.rubble(g, x, y, r); }
+      else { if (pick < 0.5) this.pillar(g, x, y, 0.8, 4 + r() * 7, r); else this.rubble(g, x, y, r); }
+    }
+    // the Mirror Gate: mask panel (3 blank white masks) + door
+    const gt = def.gate; const gY = def.ground[1].pts[0][1]; g.rect(gt.masks[0] - 1.1, gY - 7.6, gt.masks[2] - gt.masks[0] + 2.2, 7.6).fill(0x050505);
+    g.poly([gt.masks[0] - 1.1, gY - 7.6, gt.masks[2] + 1.1, gY - 7.6, gt.masks[2] + 0.8, gY - 8.4, gt.masks[0] - 0.8, gY - 8.1]).fill(0x050505);
+    // bridge stubs
+    const br = def.bridge; g.rect(br.x0 - 1.2, gY - 0.05, 1.2, 0.35).fill(0x000000); g.rect(br.x1, gY - 0.05, 1.2, 0.35).fill(0x000000);
+    // the great arch of shattered masks (monolith) near the Seal
+    const sx = def.boss.sealX; g.rect(sx - 5.5, gY - 17, 1.4, 17).fill(0x000000); g.rect(sx + 3.5, gY - 17, 1.4, 17).fill(0x000000); g.poly([sx - 5.5, gY - 17, sx + 4.9, gY - 17, sx + 3.5, gY - 14.8, sx - 4.1, gY - 14.8]).fill(0x000000);
+    for (let i = 0; i < 26; i++) { const a = r(); g.ellipse(sx - 4 + a * 8.6, gY - 16 + r() * 1.6, 0.22, 0.3).fill({ color: 0xcfcfcf, alpha: 0.35 + r() * 0.4 }); }
+    // lantern chains (checkpoints) drawn each frame in dyn
+  }
+  private pillar(g: Graphics, x: number, y: number, w: number, h: number, r: () => number) { g.poly([x - w / 2, y, x - w / 2 + 0.05, y - h, x - w * 0.15, y - h - r() * 0.5, x + w * 0.2, y - h + r() * 0.4, x + w / 2, y - h * (0.6 + r() * 0.3), x + w / 2, y]).fill(0x000000); }
+  private rubble(g: Graphics, x: number, y: number, r: () => number) { for (let k = 0; k < 6; k++) { const w = 0.3 + r() * 0.7; g.poly([x + k * 0.4 - w, y, x + k * 0.4 - w * 0.4, y - 0.3 - r() * 0.8, x + k * 0.4 + w * 0.5, y - 0.2 - r() * 0.7, x + k * 0.4 + w, y]).fill(0x000000); } }
+  private gear(g: Graphics, x: number, y: number, rad: number, r: () => number) { g.rect(x - 0.06, y - 6, 0.12, 6).fill(0x000000); const n = 12; const pts: number[] = []; for (let i = 0; i < n * 2; i++) { const a = (i / (n * 2)) * Math.PI * 2; const rr = i % 2 ? rad * 0.82 : rad * (1 + r() * 0.1); pts.push(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } g.poly(pts).fill(0x000000); g.circle(x, y, rad * 0.3).fill(0x3a3a3a); }
+
+  private glowAt(i: number, x: number, y: number, size: number, alpha: number) {
+    let s = this.glows[i]; if (!s) { s = new Sprite(this.glow); s.anchor.set(0.5); s.blendMode = 'add'; this.glowLayer.addChild(s); this.glows[i] = s; }
+    s.visible = true; s.position.set(x, y); s.width = s.height = size; s.alpha = alpha;
+  }
+
+  // ------------------------------------------------------------------ per-frame update
+  update(L: Level, cam: Cam, dt: number, talking: string | null, hint: { wallGap: number }) {
+    this.t += dt; const t = this.t; const W = this.W, H = this.H; const S = this.S * cam.zoom; const g = this.dyn; g.clear(); let gi = 0; this.glows.forEach((s) => (s.visible = false));
+    const sx = Math.round((Math.random() - 0.5) * cam.shake * this.S * 0.3), sy = Math.round((Math.random() - 0.5) * cam.shake * this.S * 0.3);
+    this.world.scale.set(S); this.world.position.set(Math.round(W / 2 - cam.x * S) + sx, Math.round(H / 2 - cam.y * S) + sy);
+    // parallax
+    const px = cam.x * this.S; this.far.tilePosition.x = -px * 0.12; this.mid.tilePosition.x = -px * 0.3; this.fogA.tilePosition.x = -px * 0.45 + t * 6; this.fogB.tilePosition.x = -px * 1.15 - t * 12; this.fg.tilePosition.x = -px * 1.55; this.hang.tilePosition.x = -px * 1.3;
+    this.far.tilePosition.y = this.mid.tilePosition.y = -(cam.y - 4) * this.S * 0.05; this.fogB.tilePosition.y = 0;
+    this.beams.children.forEach((b, i) => { const s = b as Sprite; s.x = W * (0.15 + i * 0.16) + Math.sin(t * 0.15 + i) * W * 0.02 - px * 0.2 % W; s.alpha = (0.06 + 0.05 * Math.sin(t * 0.4 + i * 1.7)) * (settings.bloom ? 1 : 0.4) * this.lightLevel; });
+    this.noise.noise = 0.03 + settings.grain * 0.17 + Math.max(0, 1 - hint.wallGap / 14) * 0.2; this.noise.seed = Math.random();
+    this.vignette.alpha = 0.78 + Math.max(0, 1 - hint.wallGap / 12) * 0.22 + Math.sin(t * 1.1) * 0.02;
+    const gy0 = this.def.ground[0].pts[0][1];
+
+    // --- upward rain (slow motion, the Afterworld)
+    const rr = rng(77); g.setStrokeStyle({ width: 0.025, color: 0xffffff, alpha: 0.28 });
+    for (let i = 0; i < 70; i++) { const x = cam.x + (rr() - 0.5) * (VIEW_H * 1.9); const base = rr() * 30; const y = cam.y + 12 - ((t * (3 + rr() * 3) + base) % 26); const l = 0.35 + rr() * 0.5; g.moveTo(x, y).lineTo(x - 0.03, y - l).stroke(); }
+    // --- lanterns (checkpoints): floating white lanterns on thin chains
+    L.def.lanterns.forEach((ln, i) => { const lx = ln.x, ly = gy0 - 3.2 + Math.sin(t * 0.9 + i) * 0.12; const lit = L.lanternLit[i]; g.moveTo(lx, ly - 12).lineTo(lx, ly - 0.35).stroke({ width: 0.03, color: 0x000000 });
+      g.poly([lx - 0.2, ly - 0.3, lx + 0.2, ly - 0.3, lx + 0.26, ly + 0.28, lx - 0.26, ly + 0.28]).fill(0x0a0a0a); g.rect(lx - 0.15, ly - 0.2, 0.3, 0.4).fill({ color: lit ? 0xffffff : 0x555555, alpha: lit ? 0.95 : 0.55 });
+      this.glowAt(gi++, lx, ly, lit ? 9 + Math.sin(t * 5 + i) * 0.4 : 2.2, lit ? (i === L.lantern ? 0.85 : 0.5) : 0.25); });
+    // --- Unmaking (static wall)
+    const wx = L.wallX; g.rect(wx - 80, -30, 80, 70).fill(0x000000);
+    const rs = rng(Math.floor(t * 14)); for (let i = 0; i < 80; i++) { const y = -8 + rs() * 22; const w = 0.2 + rs() * 2.8; g.rect(wx + rs() * 3.4 - 0.2, y, w * (0.2 + rs()), 0.05 + rs() * 0.18).fill({ color: rs() > 0.5 ? 0xffffff : (settings.accent ? 0xd21f1f : 0x8a8a8a), alpha: 0.15 + rs() * 0.55 }); }
+    for (let i = 0; i < 16; i++) g.rect(wx - rs() * 2, -8 + rs() * 22, 0.25 + rs() * 1.5, 0.05).fill({ color: 0xffffff, alpha: 0.35 });
+    // --- shards (Memory Shards)
+    for (const s of L.shards) { if (s.state === 'gone' && s.fall > 1.6) continue; const f = s.state === 'gone' ? s.fall : 0; const ox = s.state === 'crumbling' ? Math.sin(t * 60) * 0.04 : 0; const oy = s.state === 'gone' ? f * f * 8 : s.state === 'crumbling' ? Math.sin(t * 47) * 0.03 : 0; const al = s.state === 'gone' ? Math.max(0, 1 - f * 0.7) : 1;
+      if (s.group === 'alt' && s.state === 'gone' && s.fall === 0 && !L.flags.marrowFail) continue; const x0 = s.x - s.w / 2 + ox, y0 = s.y + oy;
+      g.poly([x0, y0, x0 + s.w * 0.3, y0 - 0.06, x0 + s.w, y0, x0 + s.w * 0.9, y0 + 0.42, x0 + s.w * 0.55, y0 + 0.55, x0 + s.w * 0.2, y0 + 0.38]).fill({ color: 0x000000, alpha: al });
+      g.moveTo(x0 + s.w * 0.25, y0).lineTo(x0 + s.w * 0.4, y0 + 0.3).lineTo(x0 + s.w * 0.5, y0 + 0.12).stroke({ width: 0.025, color: 0x6a6a6a, alpha: 0.7 * al });
+      g.moveTo(x0, y0).lineTo(x0 + s.w, y0).stroke({ width: 0.02, color: 0x777777, alpha: 0.5 * al }); }
+    // --- bridge (puzzle 2)
+    const br = L.def.bridge; const bY = gy0; const bf = L.bridge.state === 'open' || L.bridge.state === 'extending' ? L.bridge.frac : 0;
+    if (bf > 0) { const bx1 = br.x0 + (br.x1 - br.x0 + 0.3) * bf; g.rect(br.x0, bY, bx1 - br.x0, 0.5).fill(0x000000); for (let x = br.x0; x < bx1; x += 0.9) g.moveTo(x, bY + 0.02).lineTo(x, bY + 0.45).stroke({ width: 0.03, color: 0x555555, alpha: 0.5 }); g.moveTo(br.x0, bY - 1).lineTo(bx1, bY - 1).stroke({ width: 0.05, color: 0x000000 }); }
+    if (L.bridge.state === 'collapsed') { g.moveTo(br.x0, bY).lineTo(br.x0 + 0.6, bY + 9).stroke({ width: 0.06, color: 0x000000 }); g.moveTo(br.x1, bY).lineTo(br.x1 - 0.6, bY + 11).stroke({ width: 0.06, color: 0x000000 }); }
+    // pressure plates / levers
+    for (const [px2, on] of [[br.plateX, L.marrow.holding], [br.marrowX - 1.4, L.marrow.holding]] as const) { g.rect(px2 - 0.6, bY - 0.12, 1.2, 0.12).fill(0x000000); g.rect(px2 - 0.45, bY - 0.18, 0.9, 0.06).fill({ color: on ? this.accent : 0xcfcfcf, alpha: on ? 0.95 : 0.55 }); if (!L.flags.bridgeOpen) this.glowAt(gi++, px2, bY - 0.3, on ? 4 : 2, on ? 0.7 : 0.3); }
+    if (L.bridge.hold > 0 && L.bridge.state === 'idle') g.rect(br.plateX - 0.6, bY - 0.5, 1.2 * Math.min(1, L.bridge.hold / 1.4), 0.08).fill(0xffffff);
+    // --- masks of the Mirror Gate
+    const gt = L.def.gate; const gY = L.def.ground[1].pts[0][1]; const fade = L.flags.gateOpen ? 0.25 : 1;
+    gt.masks.forEach((mx, i) => { g.ellipse(mx, gY - 3.6, 0.52, 0.72).fill({ color: 0xe6e6e6, alpha: fade }); g.ellipse(mx - 0.17, gY - 3.7, 0.09, 0.04).fill({ color: 0x000000, alpha: 0.7 * fade }); g.ellipse(mx + 0.17, gY - 3.7, 0.09, 0.04).fill({ color: 0x000000, alpha: 0.7 * fade }); if (!L.flags.gateOpen && Math.abs(L.boy.pos.x - mx) < 0.9) this.glowAt(gi++, mx, gY - 3.6, 3.2, 0.5); void i; });
+    if (L.gateBody) { const gp = L.gateBody.getPosition(); g.rect(gp.x - 0.6, gp.y - 4.6, 1.2, 9.2).fill(0x000000); g.rect(gp.x - 0.35, gp.y - 4.2, 0.7, 8.4).fill({ color: 0x151515, alpha: 1 }); }
+    // --- bells (pendulum)
+    for (const b of L.bells) { const a = b.ang; g.moveTo(b.x, b.y - 14).lineTo(b.x, b.y).stroke({ width: 0.06, color: 0x000000 }); g.circle(b.x, b.y, 0.18).fill(0x000000);
+      g.moveTo(b.x, b.y).lineTo(b.px, b.py - 1.0).stroke({ width: 0.07, color: 0x000000 }); const ca = Math.cos(a), sa = Math.sin(a); const tr = (x: number, y: number): [number, number] => [b.px + x * ca - y * sa, b.py + x * sa + y * ca];
+      const pts = [tr(-1.1, 1.0), tr(-0.95, 0.2), tr(-0.35, -0.75), tr(0.35, -0.75), tr(0.95, 0.2), tr(1.1, 1.0), tr(0, 1.2)].flatMap((p) => p); g.poly(pts).fill(0x000000); const l1 = tr(-0.5, 0.4), l2 = tr(-0.7, 0.85); g.moveTo(l1[0], l1[1]).lineTo(l2[0], l2[1]).stroke({ width: 0.04, color: 0x777777, alpha: 0.6 }); }
+    // --- wind streaks
+    if (L.windActive) { const w = L.def.winds[0]; const r2 = rng(5); for (let i = 0; i < 40; i++) { const x = ((r2() * 40 - t * (22 + r2() * 12)) % 40 + 40) % 40 + cam.x - 20; const y = gy0 - 0.4 - r2() * 8; g.moveTo(x, y).lineTo(x + 1.4 + r2() * 1.6, y + 0.03).stroke({ width: 0.03, color: 0xffffff, alpha: 0.3 + r2() * 0.3 }); } void w; }
+    // --- rubble
+    for (const r of L.rubble) { const gyr = L.groundY(r.x); if (r.tele > 0) { g.moveTo(r.x - 0.7, gyr - 0.05).lineTo(r.x + 0.7, gyr - 0.05).stroke({ width: 0.07, color: 0xffffff, alpha: 0.5 + Math.sin(t * 30) * 0.3 }); } else if (r.y < gyr) g.poly([r.x - 0.35, r.y - 0.4, r.x + 0.3, r.y - 0.45, r.x + 0.4, r.y + 0.3, r.x - 0.1, r.y + 0.45, r.x - 0.4, r.y + 0.1]).fill(0x000000); }
+    // --- stalkers
+    for (const c of L.stalkers) { const p = c.body.getPosition(); const v = c.body.getLinearVelocity(); const al = c.state === 'dying' ? c.fade : 1;
+      drawFigure(g, { x: p.x, y: p.y + 0.62, facing: c.dir, speed: Math.min(1, Math.abs(v.x) / 3), phase: c.phase * 3, air: Math.abs(v.y) > 1 ? v.y : undefined, hunch: 1, lean: c.state === 'lunge' ? 0.7 : c.state === 'windup' ? 0.5 : 0, crouch: c.state === 'windup' ? 1 : 0, swing: c.state === 'lunge' ? 0.45 : undefined, t, color: c.hitFlash > 0 ? 0x888888 : 0x000000, alpha: al, long: 1 }); }
+    // --- NPCs
+    const talkingId = talking; const bx = L.boy.pos.x;
+    for (const n of L.def.npcs) { const ny = gy0; const near = Math.abs(bx - n.x) < n.talkRange; const faceR: 1 | -1 = bx > n.x ? 1 : -1; const tk = talkingId === n.id;
+      if (n.id === 'vane' && !L.flags.gateOpen || n.id === 'vane') { const o = drawFigure(g, { x: n.x, y: ny, facing: faceR, t, hunch: 0.8, oneArm: true, cloak: 0.9, hood: 0.8, talk: tk, stab: false, blade: false, color: 0x000000 }); drawEyes(g, o.head, faceR, 1, 0.8); this.glowAt(gi++, o.head.x, o.head.y, 0.9, 0.6); g.moveTo(n.x + 0.2, ny - 0.5).lineTo(n.x + 0.7, ny - 0.15).stroke({ width: 0.03, color: 0x888888, alpha: 0.8 }); }
+      else if (n.id === 'marrow') { const holding = L.marrow.holding && !L.flags.bridgeOpen; const o = drawFigure(g, { x: n.x, y: ny, facing: -1, t, hunch: 1, scale: 0.92, hood: 0.7, cloak: 0.6, hold: holding, speed: L.marrow.failed ? 0 : 0, talk: tk, color: 0x000000 }); if (!L.marrow.failed) { drawEyes(g, o.head, -1, 0.92, 0.9); this.glowAt(gi++, o.head.x, o.head.y, 0.8, 0.6 + Math.sin(t * 12) * 0.2); } }
+      else if (n.id === 'sera') { const o = drawFigure(g, { x: n.x, y: ny, facing: faceR, t, scale: 1.05, cloak: 1.2, hood: 0, blindfold: true, talk: tk, color: 0x000000 }); void o; const rr3 = rng(31); for (let i = 0; i < 9; i++) { const rx = n.x - 3.2 + i * 0.8; g.moveTo(rx, ny - 0.04).lineTo(rx + 0.25, ny - 0.04 - rr3() * 0.12).lineTo(rx + 0.5, ny - 0.04).stroke({ width: 0.04, color: this.accent, alpha: 0.5 + Math.sin(t * 2 + i) * 0.25 }); } this.glowAt(gi++, n.x - 1.2, ny - 0.1, 5, 0.25); }
+      else if (n.id === 'discard') { this.drawDiscard(g, L, n.x, ny, t, gi); gi += 0; }
+      void near; }
+    // --- boss waves & seal
+    const bs = L.def.boss; const sealOn = L.boss.seal > 0; const ssy = gy0; const flash = L.boss.flash;
+    if (sealOn || L.boss.flash > 0) { const hh = 9; g.poly([bs.sealX, ssy - hh, bs.sealX + 0.45, ssy - hh * 0.55, bs.sealX + 0.1, ssy - hh * 0.25, bs.sealX + 0.5, ssy, bs.sealX - 0.4, ssy, bs.sealX - 0.05, ssy - hh * 0.35, bs.sealX - 0.5, ssy - hh * 0.6]).fill({ color: flash > 0 ? 0xffffff : this.accent, alpha: 0.95 }); this.glowAt(gi++, bs.sealX, ssy - 4.5, 14, 0.75 + flash);
+      if (L.boss.active && L.boss.shield > 0) { g.circle(bs.sealX, ssy - 4.5, 3.4 + Math.sin(t * 4) * 0.1).fill({ color: 0xffffff, alpha: 0.08 }); g.circle(bs.sealX, ssy - 4.5, 3.4).stroke({ width: 0.05, color: 0xffffff, alpha: 0.6 }); } }
+    for (const w of L.waves) { g.poly([w.x - 0.55, gy0, w.x - 0.1, gy0 - w.h * 1.6, w.x + 0.3, gy0 - w.h, w.x + 0.55, gy0]).fill({ color: 0xffffff, alpha: 0.85 }); this.glowAt(gi++, w.x, gy0 - 0.5, 3.4, 0.5); }
+    // --- hero (or ragdoll)
+    const b = L.boy; const bp = b.pos; const eyes: { x: number; y: number } | null = null; void eyes;
+    if (!b.dead) {
+      const blink = b.invuln > 0 && Math.floor(t * 18) % 2 === 0 && b.hurtT <= 0; if (!blink) {
+        const o = drawFigure(g, { x: bp.x, y: bp.y + 0.64, facing: b.facing, speed: Math.min(1, Math.abs(b.vx) / 4.3), phase: b.walkPhase * 4, air: b.onGround ? undefined : b.vy, swing: b.swingProgress() >= 0 ? b.swingProgress() * 0.9 : undefined, dash: b.dashT > 0, hurt: b.hurtT > 0, crouch: b.crouching ? 1 : 0, stab: b.crouching && L.windActive, hold: talking === null && L.bridge.hold > 0, blade: b.hasBlade, t, color: 0x000000 });
+        drawEyes(g, o.head, b.facing, 1, 1); this.glowAt(gi++, o.head.x + b.facing * 0.04, o.head.y, 1.1, 0.9);
+        // the red ribbon on his wrist (white in strict B&W mode)
+        if (o.hand) { let rx = o.hand.x, ry = o.hand.y; for (let i = 1; i <= 4; i++) { const nx = rx - b.facing * 0.1 - b.vx * 0.012 + Math.sin(t * 9 + i) * 0.02, ny2 = ry + 0.05 + i * 0.01 + Math.cos(t * 7 + i) * 0.02; g.moveTo(rx, ry).lineTo(nx, ny2).stroke({ width: 0.045, color: this.accent, alpha: 0.95 }); rx = nx; ry = ny2; } this.glowAt(gi++, o.hand.x, o.hand.y, 0.5, 0.5); }
+        if (b.swingProgress() > 0.18 && b.swingProgress() < 0.6 && o.tip) { g.moveTo(o.tip.x, o.tip.y).lineTo(o.tip.x - b.facing * 0.7, o.tip.y - 0.4).lineTo(o.tip.x - b.facing * 0.9, o.tip.y + 0.35).fill({ color: 0xffffff, alpha: 0.35 }); }
+      }
+    } else { for (const rp of L.ragdoll) { const q = rp.body.getPosition(); const a = rp.body.getAngle(); if (rp.kind === 'head') g.circle(q.x, q.y, rp.w).fill(0x000000); else { const c = Math.cos(a), s = Math.sin(a); const pts = [[-rp.w, -rp.h], [rp.w, -rp.h], [rp.w, rp.h], [-rp.w, rp.h]].flatMap(([x, y]) => [q.x + x * c - y * s, q.y + x * s + y * c]); g.poly(pts).fill(0x000000); } }
+      const h = L.ragdoll[1]; if (h) { const q = h.body.getPosition(); this.glowAt(gi++, q.x, q.y, 0.9, Math.max(0, 0.9 - L.deadTimer * 0.7)); } }
+    // dust motes near the hero for atmosphere
+    const rd = rng(401); for (let i = 0; i < 22; i++) { const x = cam.x + (rd() - 0.5) * 30 + Math.sin(t * 0.3 + i) * 0.6, y = cam.y + (rd() - 0.5) * 13 + Math.cos(t * 0.4 + i * 2) * 0.5; g.circle(x, y, 0.025 + rd() * 0.025).fill({ color: 0xffffff, alpha: 0.18 + rd() * 0.2 }); }
+    this.glowLayer.visible = settings.bloom;
+  }
+
+  private drawDiscard(g: Graphics, L: Level, x: number, y: number, t: number, _gi: number) {
+    const sc = 6.6; const pulse = 1 + Math.sin(t * 0.8) * 0.01; const r = rng(88);
+    const o = drawFigure(g, { x, y, facing: -1, scale: sc * pulse, t, hood: 1.1, cloak: 1.6, hunch: 0.4, color: 0x050505, alpha: 0.96, talk: L.boss.active });
+    // halo of shattered white masks + hundreds of eyes: "built from the memories of everyone erased"
+    for (let i = 0; i < 22; i++) { const a = (i / 22) * Math.PI * 2 + t * 0.07 * (i % 2 ? 1 : -1); const rad = 3.6 + (i % 4) * 0.55; g.ellipse(o.head.x + Math.cos(a) * rad, o.head.y - 0.4 + Math.sin(a) * rad * 0.7, 0.34, 0.46).fill({ color: 0xe0e0e0, alpha: 0.35 + 0.2 * Math.sin(t * 0.6 + i) }); }
+    for (let i = 0; i < 46; i++) { const ex = x - 3.2 + r() * 6.4, ey = y - 0.5 - r() * 6.2; if (Math.sin(t * 2 + i * 1.7) > -0.2) g.ellipse(ex, ey, 0.05, 0.075).fill({ color: 0xffffff, alpha: 0.35 + r() * 0.45 }); }
+    drawEyes(g, o.head, -1, sc * 0.7, 1);
+  }
+}
+void GREYS;

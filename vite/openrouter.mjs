@@ -25,16 +25,18 @@ async function freeModels(key, forced) {
   return cache.models;
 }
 
-async function callModel(key, model, messages, signal) {
+async function callModel(key, model, messages, signal, opts = { json: true }) {
   const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(11000)]),
+    method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'http://localhost:8080', 'X-Title': 'WoxHack Beyond Scripted NPCs' },
-    body: JSON.stringify({ model, messages, temperature: 0.7, max_tokens: 260 }),
+    body: JSON.stringify({ model, messages, temperature: 0.6, max_tokens: 700, reasoning: { effort: 'low', exclude: true } }),
   });
   if (!r.ok) throw new Error(`${model} → HTTP ${r.status}`);
   const j = await r.json();
   const text = j.choices?.[0]?.message?.content?.trim();
   if (!text) throw new Error(`${model} → empty`);
+  if (j.choices?.[0]?.finish_reason === 'length') throw new Error(`${model} → truncated`);
+  if (opts.json) { const a = text.indexOf('{'), z = text.lastIndexOf('}'); let ok = false; if (a >= 0 && z > a) { try { JSON.parse(text.slice(a, z + 1)); ok = true; } catch { /* invalid */ } } if (!ok) throw new Error(`${model} → not valid JSON`); }
   return { text, model: j.model || model };
 }
 
@@ -46,7 +48,7 @@ function hedged(key, models, messages) {
       if (done || started >= models.length) return; const m = models[started++]; clearTimeout(timer);
       callModel(key, m, messages, ctl.signal).then((out) => { if (done) return; done = true; clearTimeout(timer); ctl.abort(); resolve({ ...out, tried }); })
         .catch((e) => { if (done) return; tried.push(String(e.message || e)); console.warn('[npc]', e.message || e); failed++; if (failed >= models.length) { done = true; reject(Object.assign(new Error('all models failed'), { tried })); } else launch(); });
-      timer = setTimeout(launch, 3000);
+      timer = setTimeout(launch, 2500);
     };
     launch();
   });
@@ -55,7 +57,14 @@ function hedged(key, models, messages) {
 export function openrouterPlugin() {
   return {
     name: 'openrouter-proxy',
-    configureServer(server) {
+    configureServer(server) { mount(server); },
+    configurePreviewServer(server) { mount(server); },
+  };
+}
+
+function mount(server) {
+  {
+    {
       const env = loadEnv(server.config.mode, process.cwd(), '');
       const key = env.OPENROUTER_API_KEY;
       const forced = (env.OPENROUTER_MODELS || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -72,9 +81,15 @@ export function openrouterPlugin() {
           const { messages } = JSON.parse(body);
           const models = (await freeModels(key, forced)).slice(0, 5); // primary + different-model fallbacks
           try { return res.end(JSON.stringify(await hedged(key, models, messages))); }
-          catch (e) { res.statusCode = 502; return res.end(JSON.stringify({ error: 'all models failed', tried: e.tried || [] })); }
+          catch (e) {
+            if ((e.tried || []).length && e.tried.every((t) => /429|529|503/.test(t))) {          // everything rate-limited at this instant: one brief retry
+              await new Promise((r) => setTimeout(r, 1500));
+              try { return res.end(JSON.stringify(await hedged(key, models, messages))); } catch (e2) { e = e2; }
+            }
+            return res.end(JSON.stringify({ error: 'all models failed', tried: e.tried || [] }));   // 200 + error body: the game falls back to its offline brain quietly
+          }
         } catch (e) { res.statusCode = 400; res.end(JSON.stringify({ error: String(e) })); }
       });
-    },
-  };
+    }
+  }
 }

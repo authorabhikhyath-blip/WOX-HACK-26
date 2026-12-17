@@ -27,7 +27,7 @@ export class Level {
   allies = { vane: false, marrow: false, sera: false };
   boss = { active: false, started: false, intro: false, shield: 8, shieldMax: 8, seal: 3, waveT: 2.5, done: false, arbiter: false, flash: 0 };
   windActive = false; windT = 0; ended = false; needsRespawn = false; deadTimer = 0; pendingBreak: Shard[] = []; deathCause = ''; checkpointSnap: Snapshot;
-  swingsLanded = 0;
+  swingsLanded = 0; ragdoll: { body: planck.Body; w: number; h: number; kind: 'head' | 'box' }[] = []; deathPos = new Vec2(0, 0);
 
   constructor(public def: LevelDef, snap: Snapshot = freshSnapshot(), flags: Flags = {}) {
     this.flags = { ...flags }; this.checkpointSnap = JSON.parse(JSON.stringify(snap)); this.lantern = snap.lantern;
@@ -81,16 +81,16 @@ export class Level {
   /** Apply the structured world_action emitted by an NPC brain (the PS 9.11 hook). */
   applyWorldAction(npc: string, action: string, trust: number): string {
     if (npc === 'vane') { if (action === 'OPEN_GATE') { this.openGate(); this.allies.vane = trust >= 50; return 'Mirror Gate opened'; } if (trust >= 50) this.allies.vane = true; }
-    if (npc === 'marrow') { this.setMarrowTrust(trust); if (action === 'DROP_BRIDGE') { this.marrow.holding = trust >= 60 && !this.marrow.failed; return this.marrow.holding ? 'Marrow takes the lever' : 'Marrow hesitates'; } }
+    if (npc === 'marrow') { if (action === 'DROP_BRIDGE') { this.marrow.holding = trust >= 60 && !this.marrow.failed; return this.marrow.holding ? 'Marrow takes the lever' : 'Marrow hesitates'; } }
     if (npc === 'sera' && (action === 'JOIN_BOSS_FIGHT' || trust >= 50)) this.allies.sera = true;
     if (npc === 'marrow' && trust >= 60) this.allies.marrow = true;
     return '';
   }
-  setMarrowTrust(t: number) {
+  setMarrowTrust(t: number, delta = 0) {
     this.marrow.trust = t; this.flags.marrowTrust = t;
     if (this.flags.bridgeOpen || this.marrow.failed) return;
     if (t >= 60) this.marrow.holding = true;
-    else if (t < 30 && this.flags.metMarrow) this.failBridge();
+    else if (t < 30 && delta < 0) this.failBridge();
     else if (t < 60) this.marrow.holding = false;
   }
   failBridge() { if (this.marrow.failed || this.flags.bridgeOpen) return; this.marrow.failed = true; this.marrow.holding = false; this.flags.marrowFail = true; this.bridge.state = 'collapsed'; this.events.push({ t: 'bridge', state: 'collapsed' }); this.shake = 0.9;
@@ -105,6 +105,7 @@ export class Level {
     for (const s of this.stalkers) this.stepStalker(s);
     this.world.step(DT, 8, 3);
     for (const s of this.pendingBreak.splice(0)) { if (s.body) { this.world.destroyBody(s.body); s.body = null; } }
+    if (b.dead && !this.ragdoll.length) this.spawnRagdoll();
     if (b.dead) { this.deadTimer += DT; if (this.deadTimer > 1.5) this.needsRespawn = true; }
     if (!b.dead && b.pos.y > this.def.killY) b.damage(0, b.pos.x, true, 'fall');
     this.events.push(...b.events); b.events = []; if (this.shake > 0) this.shake = Math.max(0, this.shake - DT);
@@ -160,7 +161,7 @@ export class Level {
   }
   private stepRubble() {
     const b = this.boy; const [z0, z1] = this.def.rubbleZone; const fighting = !this.flags.bridgeOpen && !this.marrow.failed && b.pos.x > z0 && b.pos.x < z1 + 14;
-    if (fighting && this.flags.metMarrow) { this.marrow.rubbleT -= DT; if (this.marrow.rubbleT <= 0) { this.marrow.rubbleT = 1.8; this.rubble.push({ x: clamp(b.pos.x + (Math.random() - 0.3) * 4, z0, z1 + 4), y: -4, vy: 0, tele: 0.9, done: false }); } }
+    if (fighting && this.flags.metMarrow && !this.inDialogue) { this.marrow.rubbleT -= DT; if (this.marrow.rubbleT <= 0) { this.marrow.rubbleT = 1.8; this.rubble.push({ x: clamp(b.pos.x + (Math.random() - 0.3) * 4, z0, z1 + 4), y: -4, vy: 0, tele: 0.9, done: false }); } }
     for (const r of this.rubble) { if (r.tele > 0) { r.tele -= DT; continue; } r.vy += 26 * DT; r.y += r.vy * DT; if (!b.dead && Math.abs(b.pos.x - r.x) < 0.8 && Math.abs(b.pos.y - r.y) < 1.1 && !r.done) { b.damage(TUNE.dmg.rubble, r.x, false, 'rubble'); r.done = true; }
       if (r.y > this.groundY(r.x) - 0.3 && !r.done) { r.done = true; this.events.push({ t: 'rubble' }); this.shake = Math.max(this.shake, 0.25); } }
     this.rubble = this.rubble.filter((r) => !(r.done && r.y > 14) && r.y < 30);
@@ -193,6 +194,7 @@ export class Level {
     const b = this.boy; const p = c.body.getPosition(); const v = c.body.getLinearVelocity(); const bp = b.pos; c.t += DT; if (c.hitFlash > 0) c.hitFlash -= DT; if (c.lungeCd > 0) c.lungeCd -= DT;
     if (c.state === 'dying') { c.fade -= DT * 1.3; c.body.setLinearVelocity(new Vec2(v.x * 0.9, v.y)); if (c.fade <= 0) { this.world.destroyBody(c.body); this.stalkers = this.stalkers.filter((q) => q !== c); } return; }
     if (p.y > this.def.killY) { c.state = 'dying'; return; }
+    if (this.inDialogue) { c.body.setLinearVelocity(new Vec2(0, v.y)); return; }   // enemies hold their breath while you talk
     const dist = Math.abs(bp.x - p.x); const sameLevel = Math.abs(bp.y - p.y) < 2.2; const behindWall = p.x < this.wallX;
     if (behindWall) { c.state = 'dying'; return; }
     if (c.stun > 0) { c.stun -= DT; c.body.setLinearVelocity(new Vec2(v.x * 0.8, v.y)); return; }
@@ -234,5 +236,15 @@ export class Level {
     const sb = b.swingBox(); if (sb && B.shield <= 0 && !B.arbiter && !b.swingHit.has('seal') && sb.x1 > d.sealX - 1.8) { b.swingHit.add('seal'); B.seal--; B.flash = 0.4; this.shake = 0.7; this.flags.sealLeft = B.seal; this.events.push({ t: 'sealHit', left: B.seal }); if (B.seal <= 0) { B.arbiter = true; this.waves = []; this.events.push({ t: 'arbiter' }); } }
   }
   startBoss() { const B = this.boss; if (B.active) return; B.started = true; B.intro = false; B.active = true; this.flags.bossStarted = true; B.shield = B.shieldMax; B.waveT = 2.2; this.events.push({ t: 'bossStart' }); }
+  private spawnRagdoll() {
+    const b = this.boy; const p = b.pos; const v = b.body.getLinearVelocity(); this.deathPos = new Vec2(p.x, p.y); b.body.setActive(false); const w = this.world;
+    const mk = (dx: number, dy: number, hw: number, hh: number, kind: 'head' | 'box', dens = 30) => { const body = w.createBody({ type: 'dynamic', position: new Vec2(p.x + dx, p.y + dy), angularDamping: 0.6, linearDamping: 0.15 });
+      body.createFixture({ shape: kind === 'head' ? new planck.Circle(hw) : new planck.Box(hw, hh), density: dens, friction: 0.6, restitution: 0.1, filterCategoryBits: CAT.RAG, filterMaskBits: CAT.WORLD });
+      body.setLinearVelocity(new Vec2(v.x + (Math.random() - 0.5) * 2, v.y - 1 - Math.random() * 2)); body.setAngularVelocity((Math.random() - 0.5) * 6); this.ragdoll.push({ body, w: hw, h: hh, kind }); return body; };
+    const torso = mk(0, -0.1, 0.1, 0.22, 'box', 60); const head = mk(0, -0.46, 0.115, 0.115, 'head'); const armA = mk(0.02, -0.12, 0.03, 0.2, 'box'); const armB = mk(-0.02, -0.12, 0.03, 0.2, 'box');
+    const legA = mk(0.04, 0.3, 0.035, 0.28, 'box'); const legB = mk(-0.04, 0.3, 0.035, 0.28, 'box');
+    const j = (a: planck.Body, bb: planck.Body, ax: number, ay: number, bx: number, by: number, lo: number, hi: number) => w.createJoint(new planck.RevoluteJoint({ bodyA: a, bodyB: bb, localAnchorA: new Vec2(ax, ay), localAnchorB: new Vec2(bx, by), enableLimit: true, lowerAngle: lo, upperAngle: hi }));
+    j(torso, head, 0, -0.22, 0, 0.12, -0.7, 0.7); j(torso, armA, 0.02, -0.18, 0, -0.18, -2.4, 2.4); j(torso, armB, -0.02, -0.18, 0, -0.18, -2.4, 2.4); j(torso, legA, 0.03, 0.22, 0, -0.26, -1.2, 1.2); j(torso, legB, -0.03, 0.22, 0, -0.26, -1.2, 1.2);
+  }
   endGame() { this.ended = true; }
 }

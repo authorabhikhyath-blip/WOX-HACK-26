@@ -1,5 +1,5 @@
-import { settings, saveSettings, DEFAULTS, Settings } from '../settings';
-import { Mind, Reply, GameCtx, Emotion, resetMinds } from '../ai/mind';
+import { settings, saveSettings } from '../settings';
+import { Mind, Reply, Telemetry, Emotion, resetRun, sharedMemory } from '../ai/mind';
 import { sfx, applyVolume, applySink, audioCtx } from '../systems/audio';
 import { speak, stopSpeaking, listenOnce, sttSupported, listDevices, unlockDeviceLabels, ttsSupported } from '../systems/voice';
 
@@ -39,79 +39,75 @@ class PadNav {
 }
 export const padNav = new PadNav();
 
-// ---------------------------------------------------------------- faces (portrait drawn pixel by pixel)
-export function drawFace(c: HTMLCanvasElement, color: string, emo: Emotion, talking = false) {
-  c.width = 24; c.height = 24; const x = c.getContext('2d')!; x.imageSmoothingEnabled = false;
-  x.fillStyle = '#1d1838'; x.fillRect(0, 0, 24, 24);
-  x.fillStyle = color; for (let y = -9; y <= 9; y++) for (let xx = -9; xx <= 9; xx++) if (xx * xx + y * y <= 82) x.fillRect(12 + xx, 12 + y, 1, 1);
-  x.fillStyle = '#201a33';
-  const eye = (ex: number, ey: number, w = 2, h = 3) => x.fillRect(ex, ey, w, h);
-  if (emo === 'happy') { eye(7, 10, 3, 1); eye(14, 10, 3, 1); eye(6, 9, 1, 1); eye(10, 9, 1, 1); eye(13, 9, 1, 1); eye(17, 9, 1, 1); }
-  else if (emo === 'angry') { eye(7, 10, 3, 2); eye(14, 10, 3, 2); x.fillRect(6, 8, 4, 1); x.fillRect(14, 8, 4, 1); x.fillRect(9, 9, 1, 1); x.fillRect(14, 9, 1, 1); }
-  else if (emo === 'sad') { eye(8, 10); eye(14, 10); x.fillRect(7, 8, 3, 1); x.fillRect(14, 8, 3, 1); }
-  else if (emo === 'scared') { eye(7, 9, 3, 4); eye(14, 9, 3, 4); }
-  else if (emo === 'curious') { eye(8, 10); eye(15, 9, 2, 4); x.fillRect(14, 7, 4, 1); }
-  else { eye(8, 10); eye(14, 10); }
-  const mouth = talking ? [[10, 15, 4, 3]] : emo === 'happy' ? [[8, 15, 1, 1], [9, 16, 6, 1], [15, 15, 1, 1]] : emo === 'angry' || emo === 'sad' ? [[9, 17, 6, 1], [8, 16, 1, 1], [15, 16, 1, 1]] : emo === 'scared' ? [[10, 15, 4, 3]] : [[9, 16, 6, 1]];
-  mouth.forEach(([a, b, w, h]) => x.fillRect(a, b, w, h));
+// ---------------------------------------------------------------- portrait: two glowing eyes (the boy's eyes are the series' motif)
+export function drawFace(c: HTMLCanvasElement, _color: string, emo: Emotion, talking = false) {
+  c.width = 120; c.height = 120; const x = c.getContext('2d')!; x.fillStyle = '#000'; x.fillRect(0, 0, 120, 120);
+  const g = x.createRadialGradient(60, 60, 4, 60, 60, 70); g.addColorStop(0, 'rgba(255,255,255,.12)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 120, 120);
+  x.shadowColor = '#fff'; x.shadowBlur = 18; x.fillStyle = '#fff';
+  const eye = (cx: number, cy: number, rx: number, ry: number, lid = 0, tilt = 0) => { x.save(); x.translate(cx, cy); x.rotate(tilt); x.beginPath(); x.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); x.fill(); if (lid) { x.shadowBlur = 0; x.fillStyle = '#000'; x.fillRect(-rx - 2, -ry - 2, rx * 2 + 4, ry * 2 * lid + 2); x.fillStyle = '#fff'; x.shadowBlur = 18; } x.restore(); };
+  const blink = talking ? 0 : 0; void blink;
+  if (emo === 'cynical') { eye(40, 56, 11, 14, 0.45); eye(80, 56, 11, 14, 0.45); }
+  else if (emo === 'panicked') { eye(40, 54, 13, 19); eye(80, 54, 13, 19); x.shadowBlur = 0; x.fillStyle = '#000'; x.beginPath(); x.arc(40, 54, 4, 0, 7); x.arc(80, 54, 4, 0, 7); x.fill(); }
+  else if (emo === 'respectful') { eye(40, 58, 11, 12); eye(80, 58, 11, 12); }
+  else if (emo === 'hostile') { eye(40, 58, 12, 11, 0.3, 0.35); eye(80, 58, 12, 11, 0.3, -0.35); }
+  else { eye(40, 56, 14, 17); eye(80, 56, 14, 17); x.shadowBlur = 0; x.fillStyle = '#000'; x.beginPath(); x.arc(44, 50, 3, 0, 7); x.arc(84, 50, 3, 0, 7); x.fill(); }
+  if (talking) { x.shadowBlur = 0; x.fillStyle = 'rgba(255,255,255,.4)'; x.fillRect(48, 100, 24, 2); }
 }
 
-// ---------------------------------------------------------------- Mind inspector (shows judges the AI isn't scripted)
+// ---------------------------------------------------------------- Brain Inspector (judges verify the AI is live, not scripted)
 class Inspector {
-  el!: HTMLElement; shown = false; status = '';
+  el!: HTMLElement; shown = false; status = ''; tele: Telemetry | null = null; mind: Mind | null = null; reply: Reply | null = null;
   init() {
     this.el = document.createElement('div'); this.el.id = 'insp'; root().appendChild(this.el);
-    fetch('/api/status').then((r) => r.json()).then((j) => { this.status = j.keyPresent ? `OpenRouter key ✔ · free models: ${j.models.slice(0, 4).join(', ')}` : 'No API key → offline brain'; this.render(null, null); }).catch(() => { this.status = 'proxy unreachable → offline brain'; this.render(null, null); });
+    fetch('/api/status').then((r) => r.json()).then((j) => { this.status = j.keyPresent ? `Cloud: OpenRouter free models ✔  ${j.models.slice(0, 3).join(' · ')}` : 'No API key → offline brain'; this.render(); }).catch(() => { this.status = 'proxy unreachable → offline brain'; this.render(); });
   }
-  toggle() { this.shown = !this.shown; this.el.style.display = this.shown ? 'block' : 'none'; }
-  render(m: Mind | null, r: Reply | null) {
-    const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!));
-    this.el.innerHTML = `<div class="pf" style="font-size:11px;color:var(--acc)">MIND INSPECTOR  <span class="hint">(F2 / Back)</span></div><div class="hint">${esc(this.status || 'checking brain…')}</div>` +
-      (m ? `<b>NPC</b>${esc(m.card.name)} · trust ${m.relationship}/100 <span class="meter"><i style="width:${Math.max(0, (m.relationship + 100) / 2)}%"></i></span>` : '<div class="hint">Talk to an NPC to see its mind.</div>') +
-      (m ? `<b>MEMORY (persisted)</b><pre>${esc(m.memory.join('\n') || '— nothing yet —')}</pre>` : '') +
-      (r ? `<b>LAST TURN</b>provider: <span style="color:var(--ok)">${r.provider}</span> · ${esc(r.model)} · ${r.ms} ms<br>emotion: ${r.emotion} · trust Δ ${r.delta >= 0 ? '+' : ''}${r.delta}<br>actions: ${esc(JSON.stringify(r.actions))}
-        <b>RETRIEVED LORE (only facts the NPC may use)</b><pre>- ${esc(r.retrieved.join('\n- '))}</pre><b>RAW MODEL OUTPUT</b><pre>${esc(r.raw.slice(0, 600))}</pre>` : '');
+  toggle() { this.shown = !this.shown; this.el.style.display = this.shown ? 'block' : 'none'; if (this.shown) this.render(); }
+  set(m: Mind | null, r: Reply | null, t: Telemetry | null) { this.mind = m; this.reply = r; this.tele = t ?? this.tele; if (this.shown) this.render(); }
+  render() {
+    const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!)); const m = this.mind, r = this.reply, t = this.tele;
+    this.el.innerHTML = `<div style="letter-spacing:.35em;font-size:12px">NPC BRAIN INSPECTOR <span class="hint">(F2)</span></div><div class="hint">${esc(this.status || 'checking brain…')}</div>` +
+      (t ? `<b>Live telemetry → prompt</b><pre>player_hp: ${t.player_hp}\ndistance_to_static_wall: ${Math.round(t.distance_to_static_wall)} m\ndeaths_count: ${t.deaths_count}\ncurrent_puzzle_state: ${esc(t.current_puzzle_state)}</pre>` : '') +
+      (m ? `<b>${esc(m.card.name)} · trust meter</b><span class="k">${m.trust}/100</span><span class="meter"><i style="width:${m.trust}%"></i></span>` : '<div class="hint" style="margin-top:8px">Speak to an NPC to see its mind.</div>') +
+      (r ? `<b>Last structured reply</b><pre><span class="k">provider</span> ${r.provider} · ${esc(r.model)} · ${r.ms} ms\n<span class="k">emotion</span> ${r.emotion}\n<span class="k">trust_delta</span> ${r.trust_delta >= 0 ? '+' : ''}${r.trust_delta}\n<span class="k">world_action</span> ${r.world_action}\n<span class="k">memory_entry</span> ${esc(r.memory_entry ?? 'null')}</pre>` : '') +
+      `<b>Shared world memory</b><pre>${esc(sharedMemory.get().slice(-7).map((e) => `[${e.npc}] ${e.text}`).join('\n') || '— empty —')}</pre>` +
+      (r ? `<b>Retrieved lore (only facts the NPC may use)</b><pre>- ${esc(r.retrieved.join('\n- '))}</pre><b>Raw model output</b><pre>${esc(r.raw.slice(0, 700))}</pre>` : '');
   }
 }
 export const inspector = new Inspector();
 
-// ---------------------------------------------------------------- dialogue
+// ---------------------------------------------------------------- dialogue (whispered ribbon: portrait eyes, streamed text, thought-chips, voice)
+export interface DlgOpts { opening: string; emotion?: Emotion; placeholder?: string; onReply?: (r: Reply, text: string) => void; chips?: string[] }
 class Dialogue {
   el!: HTMLElement; open_ = false; mind: Mind | null = null; busy = false; typing: number | null = null; full = ''; listen: { stop: () => void } | null = null;
-  private getCtx!: () => GameCtx; private onActions!: (a: Reply['actions']) => void; private onClose!: () => void; private onReply?: (r: Reply) => void;
+  private getTele!: () => Telemetry; private onClose!: () => void; private opts!: DlgOpts;
   get active() { return this.open_; }
   init() {
     this.el = document.createElement('div'); this.el.id = 'dlg'; this.el.className = 'overlay';
     this.el.innerHTML = `<div class="panel"><canvas></canvas>
-      <div><span class="name pf"></span><span class="role"></span><span class="trust hint" style="float:right"></span></div>
+      <div><span class="name"></span><span class="role"></span><span class="trust hint"></span></div>
       <div class="text"></div>
       <div><div class="chips"></div>
-      <div class="inrow" style="margin-top:8px"><input type="text" data-nav maxlength="200" placeholder="Type anything to ask…  (Enter to send)" /><button class="btn" data-nav data-send>Ask</button><button class="btn" data-nav data-mic title="Speak (X on controller)">🎤 Speak</button><button class="btn" data-nav data-close>Leave (Esc / B)</button></div></div></div>`;
+      <div class="inrow" style="margin-top:8px"><input type="text" data-nav maxlength="220" placeholder="Speak freely…  (Enter)" /><button class="btn" data-nav data-send>Say</button><button class="btn" data-nav data-mic>🎤 Voice</button><button class="btn" data-nav data-close>Leave</button></div></div></div>`;
     root().appendChild(this.el);
     const inp = $<HTMLInputElement>('input', this.el);
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); this.send(inp.value); inp.value = ''; } e.stopPropagation(); });
     $('[data-send]', this.el).onclick = () => { this.send(inp.value); inp.value = ''; };
-    $('[data-close]', this.el).onclick = () => this.close();
-    $('[data-mic]', this.el).onclick = () => this.mic();
+    $('[data-close]', this.el).onclick = () => this.close(); $('[data-mic]', this.el).onclick = () => this.mic();
     window.addEventListener('keydown', (e) => { if (!this.open_) return; if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); this.close(); } }, true);
-    $('canvas', this.el).addEventListener('click', () => this.skip());
-    $('.text', this.el).addEventListener('click', () => this.skip());
+    $('canvas', this.el).addEventListener('click', () => this.skip()); $('.text', this.el).addEventListener('click', () => this.skip());
     if (!sttSupported()) { const b = $('[data-mic]', this.el); b.setAttribute('disabled', 'true'); b.title = 'Speech recognition needs Chrome/Edge'; }
   }
-  open(mind: Mind, getCtx: () => GameCtx, onActions: (a: Reply['actions']) => void, onClose: () => void, onReply?: (r: Reply) => void) {
-    this.mind = mind; this.getCtx = getCtx; this.onActions = onActions; this.onClose = onClose; this.onReply = onReply; this.open_ = true; this.busy = false;
-    this.el.classList.add('show'); $('.name', this.el).textContent = mind.card.name; $('.name', this.el).style.color = mind.card.color; $('.role', this.el).textContent = mind.card.role;
-    this.trust(); this.chips(); padNav.setActive(this.el); padNav.onBack = () => this.close(); padNav.onX = () => this.mic();
-    const greet = mind.st.met ? `${mind.st.playerName ? mind.st.playerName + ', you' : 'You'}'re back! What's on your mind?` : mind.card.greeting;
-    this.say(greet, 'happy'); sfx.confirm();
+  open(mind: Mind, getTele: () => Telemetry, onClose: () => void, opts: DlgOpts) {
+    this.mind = mind; this.getTele = getTele; this.onClose = onClose; this.opts = opts; this.open_ = true; this.busy = false; this.el.classList.add('show');
+    $('.name', this.el).textContent = mind.card.name; $('.role', this.el).textContent = mind.card.role.length > 44 ? mind.card.role.slice(0, 42).replace(/\s+\S*$/, '') + '…' : mind.card.role; $<HTMLInputElement>('input', this.el).placeholder = opts.placeholder ?? 'Speak freely…  (Enter)';
+    this.trustUI(); this.chips(opts.chips ?? mind.chips()); padNav.setActive(this.el); padNav.onBack = () => this.close(); padNav.onX = () => this.mic(); inspector.set(mind, mind.last, null);
+    this.say(opts.opening, opts.emotion ?? 'cynical'); sfx.confirm();
   }
-  close() {
-    if (!this.open_) return; this.open_ = false; this.el.classList.remove('show'); stopSpeaking(); this.listen?.stop(); if (this.typing) clearInterval(this.typing); padNav.setActive(null); this.onClose();
-  }
-  private trust() { $('.trust', this.el).innerHTML = `trust ${this.mind!.relationship}<span class="meter"><i style="width:${Math.max(0, (this.mind!.relationship + 100) / 2)}%"></i></span>`; }
-  private chips() {
+  close() { if (!this.open_) return; this.open_ = false; this.el.classList.remove('show'); (document.activeElement as HTMLElement | null)?.blur?.(); stopSpeaking(); this.listen?.stop(); if (this.typing) clearInterval(this.typing); padNav.setActive(null); this.onClose(); }
+  private trustUI() { $('.trust', this.el).innerHTML = `trust ${this.mind!.trust}<span class="meter"><i style="width:${this.mind!.trust}%"></i></span>`; }
+  private chips(list: string[]) {
     const box = $('.chips', this.el); box.innerHTML = '';
-    for (const c of this.mind!.suggestions()) { const b = document.createElement('button'); b.className = 'btn chip'; b.dataset.nav = '1'; b.textContent = c; b.onclick = () => { if (c === 'My name is…') { const i = $<HTMLInputElement>('input', this.el); i.value = 'My name is '; i.focus(); } else this.send(c); }; box.appendChild(b); }
+    for (const c of list) { const b = document.createElement('button'); b.className = 'btn chip'; b.dataset.nav = '1'; b.textContent = c; b.onclick = () => this.send(c); box.appendChild(b); }
     padNav.mark();
   }
   private skip() { if (this.typing) { clearInterval(this.typing); this.typing = null; $('.text', this.el).textContent = this.full; } }
@@ -120,125 +116,147 @@ class Dialogue {
     const face = $<HTMLCanvasElement>('canvas', this.el); drawFace(face, m.card.color, emo, true);
     speak(text, { pitch: m.card.voice.pitch, rate: m.card.voice.rate, pick: new RegExp(m.card.voice.pick, 'i') });
     let i = 0; if (this.typing) clearInterval(this.typing);
-    this.typing = window.setInterval(() => {
-      i += 1; t.textContent = text.slice(0, i); if (i % 2 === 0 && text[i - 1] !== ' ') sfx.blip(m.card.blip);
-      if (i % 3 === 0) drawFace(face, m.card.color, emo, i % 6 === 0);
-      if (i >= text.length) { clearInterval(this.typing!); this.typing = null; drawFace(face, m.card.color, emo, false); }
-    }, 24);
+    this.typing = window.setInterval(() => { i += 1; t.textContent = text.slice(0, i); if (i % 2 === 0 && text[i - 1] !== ' ') sfx.blip(m.card.blip); if (i >= text.length) { clearInterval(this.typing!); this.typing = null; drawFace(face, m.card.color, emo, false); } }, 26);
   }
   async send(raw: string) {
     const text = raw.trim(); if (!text || this.busy || !this.mind) return; this.busy = true; stopSpeaking(); this.skip();
-    const t = $('.text', this.el); t.innerHTML = `<span class="hint">You: ${text.replace(/[<>&]/g, '')}</span><br><span class="think">${this.mind.card.name} is thinking</span>`;
-    drawFace($<HTMLCanvasElement>('canvas', this.el), this.mind.card.color, 'curious');
-    sfx.select();
-    const r = await this.mind.ask(text, this.getCtx());
-    this.busy = false; if (!this.open_) return;
-    this.say(r.say, r.emotion); this.onActions(r.actions); this.onReply?.(r); this.trust(); this.chips(); inspector.render(this.mind, r);
+    $('.text', this.el).innerHTML = `<span class="hint">${text.replace(/[<>&]/g, '')}</span><br><span class="think">${this.mind.card.name} listens</span>`;
+    drawFace($<HTMLCanvasElement>('canvas', this.el), this.mind.card.color, 'cynical'); sfx.select();
+    const r = await this.mind.ask(text, this.getTele()); this.busy = false; if (!this.open_) return;
+    this.say(r.dialogue, r.emotion); this.trustUI(); inspector.set(this.mind, r, this.getTele()); this.opts.onReply?.(r, text);
   }
   private async mic() {
     if (this.listen) { this.listen.stop(); return; }
     const btn = $('[data-mic]', this.el); btn.textContent = '🎤 Listening…'; const inp = $<HTMLInputElement>('input', this.el);
-    const l = listenOnce((t) => { inp.value = t; }); this.listen = l;
-    const text = await l.done; this.listen = null; btn.textContent = '🎤 Speak';
-    if (text.trim()) { inp.value = ''; this.send(text); } else { inp.placeholder = "Didn't catch that — try again or type."; }
+    const l = listenOnce((t) => { inp.value = t; }); this.listen = l; const text = await l.done; this.listen = null; btn.textContent = '🎤 Voice';
+    if (text.trim()) { inp.value = ''; this.send(text); } else inp.placeholder = "Didn't catch that. Try again or type.";
   }
 }
 export const dialogue = new Dialogue();
 
+// ---------------------------------------------------------------- prologue cinematic (typed lines over rising lanterns)
+export class Cinematic {
+  el!: HTMLElement; private timers: number[] = []; private done: (() => void) | null = null;
+  init() {
+    this.el = document.createElement('div'); this.el.id = 'cine'; this.el.className = 'overlay'; root().appendChild(this.el);
+    this.el.innerHTML = `<div class="who"></div><div class="line"></div><div class="skip">PRESS ANY KEY TO SKIP</div>`;
+    for (let i = 0; i < 26; i++) { const l = document.createElement('div'); l.className = 'lant'; l.style.left = `${Math.random() * 100}%`; l.style.animationDuration = `${9 + Math.random() * 9}s`; l.style.animationDelay = `${-Math.random() * 14}s`; this.el.prepend(l); }
+    for (let i = 0; i < 40; i++) { const l = document.createElement('div'); l.className = 'rain'; l.style.left = `${Math.random() * 100}%`; l.style.animationDuration = `${2.5 + Math.random() * 3}s`; l.style.animationDelay = `${-Math.random() * 5}s`; this.el.prepend(l); }
+    const skip = () => { if (this.el.classList.contains('show')) this.finish(); };
+    window.addEventListener('keydown', skip); this.el.addEventListener('click', skip); setInterval(() => { const gp = (navigator.getGamepads?.() ?? []).find(Boolean); if (gp && gp.buttons[0]?.pressed) skip(); }, 120);
+  }
+  play(onDone: () => void) {
+    this.done = onDone; this.el.classList.add('show'); audioCtx(); padNav.setActive(null);
+    const L: [string, string, number][] = [
+      ['', 'Rain falls against a pitch-black sky.\nA thousand white lanterns rise.', 4200],
+      ['THE WARDENS', 'Below, masked citizens stand silent around a humming tear in the world:\nthe Severance.', 4800],
+      ['SHE', '"Don\'t touch him! Look at me. Don\'t you dare look away!"', 4200],
+      ['SHE', 'She ties a torn strip of RED RIBBON around his wrist.\n"Hold onto it! I swear I\'m not forgetting you!"', 5200],
+      ['THE LEAD WARDEN', '"You always thought the locked doors were to keep the city out."', 4200],
+      ['THE LEAD WARDEN', '"One flaw for this Festival. The other for the next."', 4200],
+      ['', 'He falls. The rift closes.', 2600],
+      ['', 'THE SEVERANCE\nFORWARD ONLY', 3400],
+    ];
+    let at = 0; L.forEach(([who, line, dur], i) => { this.timers.push(window.setTimeout(() => this.show(who, line, i === 0 || i === 6), at)); at += dur; }); this.timers.push(window.setTimeout(() => this.finish(), at));
+  }
+  private show(who: string, line: string, bell: boolean) {
+    $('.who', this.el).textContent = who; const ln = $('.line', this.el); ln.textContent = ''; if (bell) sfx.chime(1.3); let i = 0; const iv = window.setInterval(() => { i += 2; ln.textContent = line.slice(0, i); if (i >= line.length) clearInterval(iv); }, 28); this.timers.push(iv);
+  }
+  finish() { this.timers.forEach((t) => { clearTimeout(t); clearInterval(t); }); this.timers = []; this.el.classList.remove('show'); const d = this.done; this.done = null; d?.(); }
+}
+
 // ---------------------------------------------------------------- menus
 export class Menus {
-  menu!: HTMLElement; set!: HTMLElement; pause!: HTMLElement; ctl!: HTMLElement; end!: HTMLElement; tip!: HTMLElement; toastEl!: HTMLElement;
-  stack: HTMLElement[] = [];
+  menu!: HTMLElement; set!: HTMLElement; pause!: HTMLElement; ctl!: HTMLElement; end!: HTMLElement; tip!: HTMLElement; toastEl!: HTMLElement; hud!: HTMLElement; zoneEl!: HTMLElement; fade!: HTMLElement; pressure!: HTMLElement;
+  stack: HTMLElement[] = []; cine = new Cinematic();
   constructor(private h: Hooks) {}
-
   private mk(cls: string, html: string) { const d = document.createElement('div'); d.className = 'overlay ' + cls; d.innerHTML = `<div class="panel">${html}</div>`; root().appendChild(d); return d; }
 
   init() {
-    this.menu = this.mk('', `<h1>THE LONG WALK</h1><p class="sub">Beyond Scripted NPCs · PS 9.11 · every character is a mind, not a script</p>
-      <div class="col"><button class="btn" data-nav id="m-play">▶ Play</button><button class="btn" data-nav id="m-set">⚙ Settings</button><button class="btn" data-nav id="m-ctl">🎮 Controls</button><button class="btn" data-nav id="m-reset">↺ Forget all NPC memories</button></div>
-      <p class="hint" id="m-brain" style="margin-top:14px"></p><p class="hint">Best in Chrome / Edge · keyboard + mouse or controller · F2 opens the Mind Inspector</p>`);
-    this.pause = this.mk('', `<h1>PAUSED</h1><div class="col"><button class="btn" data-nav id="p-res">▶ Resume</button><button class="btn" data-nav id="p-set">⚙ Settings</button><button class="btn" data-nav id="p-ctl">🎮 Controls</button><button class="btn" data-nav id="p-rst">⟲ Restart run</button><button class="btn" data-nav id="p-quit">⌂ Title</button></div>`);
-    this.ctl = this.mk('', `<h2>CONTROLS</h2><table class="ctl">
+    this.pressure = document.createElement('div'); this.pressure.id = 'pressure'; root().appendChild(this.pressure);
+    this.hud = document.createElement('div'); this.hud.id = 'hud'; this.hud.innerHTML = `<div class="lbl">LIFE</div><div class="bar"><div class="fill"></div></div>`; root().appendChild(this.hud);
+    this.zoneEl = document.createElement('div'); this.zoneEl.id = 'zone'; root().appendChild(this.zoneEl);
+    this.menu = this.mk('', `<h1>THE SEVERANCE<small>FORWARD ONLY</small></h1><p class="sub">Beyond Scripted NPCs. Every soul down here is a mind, not a script.</p>
+      <div class="col"><button class="btn" data-nav id="m-play">Begin</button><button class="btn" data-nav id="m-set">Settings</button><button class="btn" data-nav id="m-ctl">Controls</button><button class="btn" data-nav id="m-reset">Forget every conversation</button></div>
+      <p class="hint" id="m-brain" style="margin-top:18px;text-align:center"></p><p class="hint" style="text-align:center">Best in Chrome / Edge · keyboard & mouse or controller · F2 opens the NPC Brain Inspector</p>`);
+    this.pause = this.mk('', `<h1 style="font-size:44px">PAUSED</h1><div class="col"><button class="btn" data-nav id="p-res">Resume</button><button class="btn" data-nav id="p-set">Settings</button><button class="btn" data-nav id="p-ctl">Controls</button><button class="btn" data-nav id="p-rst">Restart run</button><button class="btn" data-nav id="p-quit">Title</button></div>`);
+    this.ctl = this.mk('', `<h2>Controls</h2><table class="ctl">
       <tr><td>Move</td><td><span class="kbd">A</span><span class="kbd">D</span> / arrows · Left stick / D-pad</td></tr>
-      <tr><td>Jump</td><td><span class="kbd">Space</span> <span class="kbd">W</span> · A button (hold = higher)</td></tr>
-      <tr><td>Attack</td><td><span class="kbd">J</span> <span class="kbd">X</span> or left click · X button / RT</td></tr>
-      <tr><td>Talk</td><td><span class="kbd">E</span> · Y button · near an NPC (or Pixel)</td></tr>
-      <tr><td>Command Pixel</td><td><span class="kbd">Q</span> or right click · LB / RB</td></tr>
-      <tr><td>Pause</td><td><span class="kbd">Esc</span> · Start</td></tr>
-      <tr><td>Mind Inspector</td><td><span class="kbd">F2</span> · Back/Select</td></tr>
-      <tr><td>In dialogue</td><td>Pick a chip, type, or speak 🎤 · D-pad + A, X to speak, B to leave</td></tr></table>
-      <div class="col" style="margin-top:14px"><button class="btn" data-nav data-back>← Back</button></div>`);
-    this.end = this.mk('', `<h1>THE GATE OPENS</h1><p class="sub" id="end-text"></p><div class="col"><button class="btn" data-nav id="e-again">▶ Walk again</button><button class="btn" data-nav id="e-title">⌂ Title</button></div>`);
+      <tr><td>Jump</td><td><span class="kbd">Space</span> <span class="kbd">W</span> · A (hold = higher)</td></tr>
+      <tr><td>Blade</td><td><span class="kbd">J</span> or left click · X</td></tr>
+      <tr><td>Dash (brief invulnerable)</td><td><span class="kbd">Shift</span> · B / LT</td></tr>
+      <tr><td>Crouch / anchor in wind</td><td><span class="kbd">S</span> · stick down</td></tr>
+      <tr><td>Speak / use / hold a lever</td><td><span class="kbd">E</span> (hold) · Y (hold)</td></tr>
+      <tr><td>Pause · Inspector</td><td><span class="kbd">Esc</span> · <span class="kbd">F2</span> · Start · Back</td></tr>
+      <tr><td>In conversation</td><td>Say anything. Type, pick a thought, or speak 🎤 (X). B / Esc to leave</td></tr></table>
+      <p class="hint">Forward only: the static eats everything behind you. Standing still makes it faster.</p>
+      <div class="col" style="margin-top:14px"><button class="btn" data-nav data-back>Back</button></div>`);
+    this.end = this.mk('', `<h1 id="end-title" style="font-size:46px"></h1><p class="sub serif" id="end-text" style="max-width:720px;font-size:25px;line-height:1.4"></p><p class="hint" id="end-stats" style="text-align:center"></p><div class="col"><button class="btn" data-nav id="e-again">Walk again</button><button class="btn" data-nav id="e-title">Title</button></div>`);
     this.buildSettings();
     this.tip = document.createElement('div'); this.tip.id = 'hud-tip'; root().appendChild(this.tip);
     this.toastEl = document.createElement('div'); this.toastEl.id = 'toast'; root().appendChild(this.toastEl);
+    this.fade = document.createElement('div'); this.fade.id = 'fade'; root().appendChild(this.fade);
     $('#m-play').onclick = () => { audioCtx(); sfx.confirm(); this.closeAll(); this.h.onPlay(); };
     $('#m-set').onclick = () => this.open(this.set); $('#m-ctl').onclick = () => this.open(this.ctl);
-    $('#m-reset').onclick = () => { resetMinds(); this.toast('NPC memories cleared'); };
+    $('#m-reset').onclick = () => { resetRun(); this.toast('Memories erased'); };
     $('#p-res').onclick = () => { this.closeAll(); this.h.onResume(); }; $('#p-set').onclick = () => this.open(this.set); $('#p-ctl').onclick = () => this.open(this.ctl);
     $('#p-rst').onclick = () => { this.closeAll(); this.h.onRestart(); }; $('#p-quit').onclick = () => { this.closeAll(); this.h.onQuit(); this.showTitle(); };
     $('#e-again').onclick = () => { this.closeAll(); this.h.onRestart(); }; $('#e-title').onclick = () => { this.closeAll(); this.h.onQuit(); this.showTitle(); };
     this.ctl.querySelector('[data-back]')!.addEventListener('click', () => this.back());
-    inspector.init(); dialogue.init();
-    fetch('/api/status').then((r) => r.json()).then((j) => { $('#m-brain').textContent = j.keyPresent ? `🧠 NPC brain: free cloud models (${j.models[0] ?? '?'}) + offline fallback` : '🧠 NPC brain: offline (add OPENROUTER_API_KEY to .env for cloud AI)'; }).catch(() => { $('#m-brain').textContent = '🧠 NPC brain: offline fallback'; });
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && this.stack.length && !dialogue.active) { e.preventDefault(); e.stopImmediatePropagation(); this.back(); } }, true);
+    inspector.init(); dialogue.init(); this.cine.init();
+    fetch('/api/status').then((r) => r.json()).then((j) => { $('#m-brain').textContent = j.keyPresent ? `NPC brain: free cloud models (${j.models[0] ?? '?'}) with offline fallback` : 'NPC brain: offline (add OPENROUTER_API_KEY to .env for cloud AI)'; }).catch(() => { $('#m-brain').textContent = 'NPC brain: offline fallback'; });
   }
 
   private buildSettings() {
-    const rng = (k: keyof Settings, label: string) => `<div class="row"><label>${label}</label><input data-nav type="range" min="0" max="1" step="0.05" data-k="${k}"></div>`;
-    this.set = this.mk('', `<h2>DISPLAY</h2>
+    const rng = (k: string, label: string) => `<div class="row"><label>${label}</label><input data-nav type="range" min="0" max="1" step="0.05" data-k="${k}"></div>`;
+    this.set = this.mk('', `<h2>Display</h2>
       <div class="row"><label>Window size</label><select data-nav data-k="windowRes"><option value="auto">Auto (fill window)</option><option>1280x720</option><option>1600x900</option><option>1920x1080</option><option>2560x1440</option></select></div>
-      <div class="row"><label>Pixel scaling</label><select data-nav data-k="scaleMode"><option value="integer">Integer (perfect pixels)</option><option value="fit">Fit (fill, uneven)</option></select></div>
+      <div class="row"><label>Render quality</label><select data-nav data-k="renderScale"><option value="1">100% (sharpest)</option><option value="0.75">75%</option><option value="0.5">50% (fastest)</option></select></div>
       <div class="row"><label>Fullscreen</label><button class="btn" data-nav id="s-fs">Toggle (F11)</button></div>
-      <div class="row"><label>CRT scanlines</label><input data-nav type="checkbox" data-k="crt"></div>
-      <h2>AUDIO &amp; VOICE</h2>
-      ${rng('master', 'Master volume')}${rng('sfx', 'Effects')}${rng('voice', 'NPC voice')}
+      ${rng('grain', 'Film grain')}<div class="row"><label>Light bloom &amp; beams</label><input data-nav type="checkbox" data-k="bloom"></div>
+      <div class="row"><label>Red accent (story doc)</label><input data-nav type="checkbox" data-k="accent"></div>
+      <h2>Audio &amp; voice</h2>${rng('master', 'Master')}${rng('sfx', 'Effects')}${rng('voice', 'NPC voice')}
       <div class="row"><label>NPC speech (TTS)</label><input data-nav type="checkbox" data-k="ttsOn"></div>
       <div class="row"><label>Output device</label><select data-nav id="s-out"><option value="default">System default</option></select></div>
       <div class="row"><label>Input device (mic)</label><select data-nav id="s-in"><option value="default">System default</option></select></div>
-      <div class="row"><label></label><button class="btn" data-nav id="s-unlock">🎤 Show device names</button><button class="btn" data-nav id="s-test">🔊 Test</button></div>
-      <p class="hint" id="s-note"></p>
-      <h2>GAMEPLAY &amp; AI</h2>
-      ${rng('shake', 'Screen shake')}${rng('chatty', 'Pixel chattiness')}
-      <div class="row"><label>NPC brain</label><select data-nav data-k="brain"><option value="auto">Auto (cloud → offline)</option><option value="cloud">Cloud only (free models)</option><option value="offline">Offline (no network)</option></select></div>
-      <div class="col" style="margin-top:14px"><button class="btn" data-nav data-back>← Back</button></div>`);
+      <div class="row"><label></label><button class="btn" data-nav id="s-unlock">Show device names</button><button class="btn" data-nav id="s-test">Test</button></div><p class="hint" id="s-note"></p>
+      <h2>Gameplay &amp; AI</h2>${rng('shake', 'Screen shake')}
+      <div class="row"><label>NPC brain</label><select data-nav data-k="brain"><option value="auto">Auto (cloud → offline)</option><option value="cloud">Cloud only</option><option value="offline">Offline</option></select></div>
+      <div class="col" style="margin-top:14px"><button class="btn" data-nav data-back>Back</button></div>`);
     const apply = (el: HTMLInputElement | HTMLSelectElement) => {
-      const k = el.dataset.k as keyof Settings; if (!k) return;
-      const v = el instanceof HTMLInputElement && el.type === 'checkbox' ? el.checked : el instanceof HTMLInputElement && el.type === 'range' ? Number(el.value) : el.value;
-      (settings as any)[k] = v; saveSettings(); applyVolume(); this.h.applyDisplay();
+      const k = el.dataset.k; if (!k) return; const v = el instanceof HTMLInputElement && el.type === 'checkbox' ? el.checked : el instanceof HTMLInputElement && el.type === 'range' ? Number(el.value) : k === 'renderScale' ? Number(el.value) : el.value;
+      (settings as any)[k] = v; saveSettings(); applyVolume(); document.body.classList.toggle('accent', settings.accent); this.h.applyDisplay();
     };
     this.set.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-k]').forEach((el) => { el.addEventListener('input', () => apply(el)); el.addEventListener('change', () => apply(el)); });
     $('#s-fs').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}); };
-    $('#s-test').onclick = () => { audioCtx(); sfx.pickup(); speak('Testing, one, two, three!', { pitch: 1, rate: 1, pick: /./ }); };
+    $('#s-test').onclick = () => { audioCtx(); sfx.chime(1); speak('Forward only.', { pitch: 0.8, rate: 0.9, pick: /./ }); };
     $('#s-unlock').onclick = async () => { const ok = await unlockDeviceLabels(); this.deviceList(); $('#s-note').textContent = ok ? 'Device names unlocked.' : 'Mic permission denied; names stay hidden.'; };
-    $<HTMLSelectElement>('#s-out').onchange = async (e) => { settings.speakerId = (e.target as HTMLSelectElement).value; saveSettings(); audioCtx(); const ok = await applySink(); $('#s-note').textContent = ok ? 'Sound effects now play on that device.' : 'Output routing needs Chrome/Edge — using the default device.'; sfx.pickup(); };
-    $<HTMLSelectElement>('#s-in').onchange = (e) => { settings.micId = (e.target as HTMLSelectElement).value; saveSettings(); $('#s-note').textContent = 'Speech recognition uses the mic set as default in your OS/browser; the choice is stored for the mic test.'; };
-    this.set.querySelector('[data-back]')!.addEventListener('click', () => this.back());
-    this.syncSettings();
+    $<HTMLSelectElement>('#s-out').onchange = async (e) => { settings.speakerId = (e.target as HTMLSelectElement).value; saveSettings(); audioCtx(); const ok = await applySink(); $('#s-note').textContent = ok ? 'Game audio now plays on that device.' : 'Output routing needs Chrome/Edge. Using the default device.'; sfx.pickup(); };
+    $<HTMLSelectElement>('#s-in').onchange = (e) => { settings.micId = (e.target as HTMLSelectElement).value; saveSettings(); $('#s-note').textContent = 'Speech recognition uses the mic that is default in your OS/browser.'; };
+    this.set.querySelector('[data-back]')!.addEventListener('click', () => this.back()); this.syncSettings();
   }
   private async deviceList() {
     const d = await listDevices();
     const fill = (id: string, list: MediaDeviceInfo[], cur: string) => { const s = $<HTMLSelectElement>(id); s.innerHTML = '<option value="default">System default</option>' + list.filter((x) => x.deviceId !== 'default').map((x, i) => `<option value="${x.deviceId}">${x.label || 'Device ' + (i + 1)}</option>`).join(''); s.value = [...s.options].some((o) => o.value === cur) ? cur : 'default'; };
     fill('#s-out', d.outputs, settings.speakerId); fill('#s-in', d.inputs, settings.micId);
-    $('#s-note').textContent = (d.labelsHidden ? 'Click “Show device names” to see device names. ' : '') + (ttsSupported() ? '' : 'Speech output unsupported in this browser. ') + (sttSupported() ? '' : 'Voice input needs Chrome/Edge.');
+    $('#s-note').textContent = (d.labelsHidden ? 'Click “Show device names” to see device names. ' : '') + (ttsSupported() ? '' : 'Speech output unsupported here. ') + (sttSupported() ? '' : 'Voice input needs Chrome/Edge.');
   }
-  syncSettings() {
-    this.set.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-k]').forEach((el) => {
-      const v = (settings as any)[el.dataset.k!]; if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = !!v; else el.value = String(v);
-    });
-    void this.deviceList();
-  }
+  syncSettings() { this.set.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-k]').forEach((el) => { const v = (settings as any)[el.dataset.k!]; if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = !!v; else el.value = String(v); }); document.body.classList.toggle('accent', settings.accent); void this.deviceList(); }
 
-  // overlay stack (menus can nest: pause → settings → back)
   private show(el: HTMLElement) { [this.menu, this.pause, this.set, this.ctl, this.end].forEach((e) => e.classList.remove('show')); el.classList.add('show'); padNav.setActive(el); padNav.onX = null; padNav.onBack = () => this.back(); }
   open(el: HTMLElement) { if (el === this.set) this.syncSettings(); this.stack.push(el); this.show(el); sfx.confirm(); }
   back() { if (this.stack.length > 1) { this.stack.pop(); this.show(this.stack[this.stack.length - 1]); } else if (this.stack[0] === this.pause) { this.closeAll(); this.h.onResume(); } }
   closeAll() { this.stack = []; [this.menu, this.pause, this.set, this.ctl, this.end].forEach((e) => e.classList.remove('show')); padNav.setActive(null); }
   showTitle() { this.stack = [this.menu]; this.show(this.menu); }
   showPause() { this.stack = [this.pause]; this.show(this.pause); }
-  showEnd(text: string) { $('#end-text').textContent = text; this.stack = [this.end]; this.show(this.end); }
-  get blocking() { return this.stack.length > 0 || dialogue.active; }
+  showEnd(title: string, text: string, stats: string) { $('#end-title').textContent = title; $('#end-text').textContent = text; $('#end-stats').textContent = stats; this.stack = [this.end]; this.show(this.end); }
+  get blocking() { return this.stack.length > 0 || dialogue.active || this.cine.el.classList.contains('show'); }
   tipText(t: string | null) { this.tip.style.display = t ? 'block' : 'none'; if (t) this.tip.textContent = t; }
+  zoneCard(name: string, objective: string) { this.zoneEl.innerHTML = `${name}<small>${objective}</small>`; this.zoneEl.classList.remove('show'); void this.zoneEl.offsetWidth; this.zoneEl.classList.add('show'); }
+  setHealth(frac: number, show: boolean) { this.hud.classList.toggle('show', show); this.hud.classList.toggle('low', frac < 0.3); ($('.fill', this.hud) as HTMLElement).style.width = `${Math.max(0, frac) * 100}%`; }
+  setPressure(v: number) { this.pressure.style.opacity = String(Math.max(0, Math.min(1, v))); }
+  blackout(on: boolean) { this.fade.style.opacity = on ? '1' : '0'; }
   private toastT = 0;
-  toast(t: string) { this.toastEl.textContent = t; this.toastEl.style.display = 'block'; clearTimeout(this.toastT); this.toastT = window.setTimeout(() => (this.toastEl.style.display = 'none'), 2600); }
+  toast(t: string) { this.toastEl.textContent = t; this.toastEl.style.display = 'block'; clearTimeout(this.toastT); this.toastT = window.setTimeout(() => (this.toastEl.style.display = 'none'), 2800); }
 }
-export { DEFAULTS };
