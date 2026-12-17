@@ -25,6 +25,9 @@ Older values: Run 4.7 m/s with 95 m/s² acceleration and a 130 m/s² brake (turn
 ## Facing and animation polish
 The hero faces the direction you steer, mid-air included. Only the wind-up and active frames of an attack lock the facing, so you can turn during recovery; sliding to a stop keeps the travel direction. Turning is a quick spring flip with a small squash and dust puff instead of a pop. The sprite leans into its speed (more when sprinting), breathes at rest, bobs slightly while running, and idle frames play slowly. Run frames stay synced to ground speed.
 
+## Footprint and battery
+Measured on the production build (`npm run build`, `node tools/measure.cjs`): about **658 KB** for everything the first session loads (297 KB gzipped JavaScript, about 64 KB of fonts, about 286 KB hero art), 5 requests, about 12 MB of JS memory, and the game logic costs about 0.05 ms per 60 Hz step (0.3 % of a frame). For comparison, the HTTP Archive Web Almanac 2025 median page is 2,412 KB on desktop and 2,164 KB on mobile; the 2024 median page ships 613 KB of JavaScript. Audio is synthesised, so there are no audio files. **Settings > Battery saver** caps rendering at 30 fps, turns off shader effects and bloom and uses 75 % render scale; the 60 Hz simulation keeps catching up, so gameplay is identical. The game suggests it when the browser reports an unplugged laptop below 60 %.
+
 ## Stamina
 One shared pool of 100. It starts refilling 0.55 s after you last spent any. Run it to zero and you are **winded**: no sprint, attack or dash until it recovers to 30. The bar appears under LIFE only when it is not full, flashes white when an action is refused, and a hint explains it the first time you get low. Adaptive help (after repeated deaths) refills faster.
 

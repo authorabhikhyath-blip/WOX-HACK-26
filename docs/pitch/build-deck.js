@@ -53,19 +53,34 @@ s=sl('Product'); label(s,'Made to be easy'); big(s,'Start in a minute.\nPlay you
 frame(s,V3+'ob4_comfort.jpg',6.9,1.3,5.53,3.1,'Comfort settings'); frame(s,V3+'ob2_controls_try.jpg',6.9,4.65,5.53,1.55,'Try the controls');
 await row(s,I,[['FaGamepad','Keys or pad']],4.5); tx(s,'Comfort presets\nInfinite retries',{x:M,y:5.7,w:5,h:0.9,fontSize:18,color:DIM});
 
+// 8a architecture
+s=sl('Browser'); label(s,'How it is built'); big(s,'Simple on purpose.',{x:M,y:1.2,w:W-2*M,h:1,fontSize:46});
+const box=(x,y,w,h,name,sub,fill='1B1B1D',col=INK)=>{ s.addShape(pres.ShapeType.rect,{x,y,w,h,fill:{color:fill},line:{color:'2A2A2E',width:0.75}}); tx(s,name,{x:x+0.2,y:y+0.18,w:w-0.4,h:0.5,fontSize:20,bold:true,fontFace:'Cambria',color:col}); if(sub) tx(s,sub,{x:x+0.2,y:y+0.7,w:w-0.4,h:0.5,fontSize:13,color:DIM}); };
+const arr=(x,y,w=0.55)=>s.addShape(pres.ShapeType.rightArrow,{x,y,w,h:0.3,fill:{color:RED},line:{color:RED,width:0}});
+box(M,3.1,2.1,1.3,'Player','keys, pad, voice');
+arr(M+2.2,3.6);
+s.addShape(pres.ShapeType.rect,{x:3.75,y:2.55,w:5.3,h:2.4,fill:{color:'111113'},line:{color:'3A3A3E',width:1}}); tx(s,'THE GAME, IN YOUR BROWSER',{x:3.95,y:2.65,w:5,h:0.3,fontSize:10,color:DIM,charSpacing:4,bold:true});
+box(3.95,3.1,1.5,1.3,'Sim','physics, rules'); box(5.6,3.1,1.5,1.3,'Render','shaders, art'); box(7.25,3.1,1.6,1.3,'UI','menus, talk');
+arr(9.15,3.6); box(9.85,3.1,2.6,1.3,'AI proxy','holds the key',  '1B1B1D',RED);
+s.addShape(pres.ShapeType.downArrow,{x:10.95,y:4.5,w:0.3,h:0.5,fill:{color:RED},line:{color:RED,width:0}});
+[['Free models',9.85],['Offline',11.2]].forEach((a)=>{ s.addShape(pres.ShapeType.rect,{x:a[1],y:5.05,w:1.25,h:0.7,fill:{color:'1B1B1D'},line:{color:'2A2A2E',width:0.75}}); tx(s,a[0],{x:a[1]+0.1,y:5.05,w:1.05,h:0.7,fontSize:14,bold:true,fontFace:'Cambria',align:'center',valign:'middle'}); }); 
+[['Testable','the simulation runs with no screen'],['Swappable','art and story are just files'],['Safe','the AI can fail, the game cannot']].forEach((a,i)=>{ const cw=(W-2*M)/3, x=M+i*cw*0.78; tx(s,a[0],{x,y:5.35,w:cw-0.3,h:0.5,fontSize:24,bold:true,fontFace:'Cambria'}); tx(s,a[1],{x,y:5.9,w:cw-2.2>2.3?cw-2.2:2.3,h:0.5,fontSize:15,color:DIM}); });
+
 // 8 reliability
 s=sl('Browser'); label(s,'Never breaks on stage'); big(s,'Always an answer.',{x:M,y:1.3,w:W-2*M,h:1,fontSize:48});
 [['FaGlobe','Cloud AI','Free models race'],['FaShieldAlt','Rules guard','Fixes weak answers'],['FaFeatherAlt','Offline brain','No internet needed']].forEach((a,i)=>{ const cw=(W-2*M)/3, x=M+i*cw+0.3; circ(s,x,3.3,1.5); s.addImage({data:I[a[0]],x:x+0.5,y:3.8,w:0.5,h:0.5,altText:a[1]}); tx(s,a[1],{x:x+1.8,y:3.55,w:2.2,h:0.5,fontSize:24,bold:true,fontFace:'Cambria'}); tx(s,a[2],{x:x+1.8,y:4.1,w:2.2,h:0.5,fontSize:15,color:DIM}); });
 
-// 9 browser
-s=sl('Browser'); label(s,'Built for the browser'); big(s,'One link.\nNo install.',{x:M,y:2.0,w:6,h:2.6,fontSize:62}); tx(s,'Runs on a laptop. Art and story drop in as files.',{x:M,y:5.2,w:5.5,h:0.8,fontSize:19,color:DIM});
-frame(s,V3+'c7_hitboxes.jpg',7.0,1.2,5.43,4.6,'In the browser');
+// 9 browser: footprint vs the real web
+s=sl('Browser'); label(s,'Light enough for a laptop on battery'); big(s,'A quarter of the\nsize of a normal web page.',{x:M,y:1.2,w:6.2,h:2.3,fontSize:40});
+s.addChart(pres.charts.BAR,[{name:'Total download (KB)',labels:['The Severance\n(code, fonts, art)','Median page,\nmobile','Median page,\ndesktop','Heavy page,\ndesktop (top 10%)'],values:[658,2164,2412,9179]}],{x:6.9,y:1.0,w:5.9,h:4.6,barDir:'bar',chartColors:['B3202A','5A5A5F','5A5A5F','5A5A5F'],valAxisHidden:true,valGridLine:{style:'none'},catGridLine:{style:'none'},catAxisLabelColor:'D8D8D8',catAxisLabelFontFace:'Calibri',catAxisLabelFontSize:13,catAxisOrientation:'maxMin',showValue:true,dataLabelColor:'F2F2F2',dataLabelFontSize:14,dataLabelFontFace:'Calibri',dataLabelFormatCode:'#,##0" KB"',showLegend:false,barGapWidthPct:60,valAxisMaxVal:10500});
+[['Smaller code','297 KB of JavaScript vs 613 KB for the median page'],['Light on the CPU','game logic uses 0.3% of each frame; about 12 MB of memory'],['Battery saver','30 fps, lighter effects, same gameplay']].forEach((a,i)=>{ const y=3.75+i*0.95; tx(s,a[0],{x:M,y,w:5.6,h:0.4,fontSize:20,bold:true,fontFace:'Cambria'}); tx(s,a[1],{x:M,y:y+0.4,w:5.6,h:0.4,fontSize:14,color:DIM}); });
+tx(s,'Transfer sizes. Web figures: HTTP Archive Web Almanac 2025 (page weight) and 2024 (JavaScript). Ours measured on the production build.',{x:M,y:6.85,w:W-2*M,h:0.3,fontSize:10,color:'6E6E73'});
 
 // 10 close
 s=sl('Close'); big(s,'NPCs that listen.',{x:M,y:2.4,w:W-2*M,h:1.2,fontSize:64,align:'center'}); big(s,'A world that answers.',{x:M,y:3.7,w:W-2*M,h:1.2,fontSize:64,align:'center',color:RED});
 tx(s,'Play it now',{x:M,y:5.7,w:W-2*M,h:0.5,fontSize:22,align:'center'}); tx(s,'github.com/authorabhikhyath-blip/WOX-HACK-26',{x:M,y:6.25,w:W-2*M,h:0.4,fontSize:13,color:DIM,align:'center'});
 
-const notes=['Ask the room: what if the NPC remembered you?','The pain everyone knows.','Show the conversation: understands, decides, remembers.','The brief asked for three things. Tick them.','Demo: trust opens or breaks the bridge.','A real game around the talking.','Comfort and a fast start.','The player never sees an error.','One link to play.','Close and invite them to play.'];
+const notes=['Ask the room: what if the NPC remembered you?','The pain everyone knows.','Show the conversation: understands, decides, remembers.','The brief asked for three things. Tick them.','Demo: trust opens or breaks the bridge.','A real game around the talking.','Comfort and a fast start.','Architecture: three layers, one proxy. Why it matters: testable, swappable, safe.','The player never sees an error.','Footprint: about 660 KB total, a quarter of the median page. Battery saver caps at 30 fps.','Close and invite them to play.'];
 ALL.forEach((sd,i)=>sd.addNotes(notes[i]||''));
-await pres.writeFile({fileName:'The_Severance_Pitch_v4.pptx'}); await applyTheme('The_Severance_Pitch_v4.pptx',THEME); console.log('ok');
+await pres.writeFile({fileName:'The_Severance_Pitch_v5.pptx'}); await applyTheme('The_Severance_Pitch_v5.pptx',THEME); console.log('ok');
 })();

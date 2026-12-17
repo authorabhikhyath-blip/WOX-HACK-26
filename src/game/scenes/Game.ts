@@ -40,9 +40,12 @@ export class Game {
     void this.view.setSkin(settings.skin); void Skin.list().then((l) => this.menus.setSkins(l));
     window.addEventListener('keydown', (e) => { if (e.key === 'F4') { e.preventDefault(); this.view.debugBoxes = !this.view.debugBoxes; this.menus.toast(this.view.debugBoxes ? 'Hit boxes on' : 'Hit boxes off'); } });
     window.addEventListener('keydown', async (e) => { if (e.key !== 'F3') return; e.preventDefault(); const l = ['procedural', ...(await Skin.list()).map((s) => s.id)]; const i = l.indexOf(settings.skin); settings.skin = l[(i + 1) % l.length]; saveSettings(); this.menus.syncSettings(); this.menus.toast('Character style: ' + settings.skin); });
+    void (navigator as any).getBattery?.().then((bt: any) => { if (!bt.charging && bt.level < 0.6 && !settings.saver) window.setTimeout(() => this.menus.toast('On battery? Settings has a Battery saver'), 6000); }).catch(() => {});
     this.app.ticker.add((tk) => this.frame(Math.min(tk.deltaMS, 100)));
   }
-  relayout() { const l = layout(); this.app.renderer.resize(l.W, l.H); applyCss(this.app.canvas as HTMLCanvasElement); this.view.resize(l.W, l.H); this.view.applyFilters(); }
+  /** Battery saver caps the render loop at 30 fps (the 60 Hz simulation still catches up, so gameplay is unchanged). */
+  private applyPower() { this.app.ticker.maxFPS = settings.saver ? 30 : 0; }
+  relayout() { this.applyPower(); const l = layout(); this.app.renderer.resize(l.W, l.H); applyCss(this.app.canvas as HTMLCanvasElement); this.view.resize(l.W, l.H); this.view.applyFilters(); }
   resetLevel(flags: Flags = {}) { this.level = new Level(def, freshSnapshot(), flags); this.cam.x = this.level.boy.pos.x; }
 
   beginRun(prologue: boolean) {

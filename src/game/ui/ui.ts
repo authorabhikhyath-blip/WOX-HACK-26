@@ -241,6 +241,7 @@ export class Menus {
     this.set = this.mk('', `<h2>Display</h2>
       <div class="row"><label>Window size</label><select data-nav data-k="windowRes"><option value="auto">Auto (fill window)</option><option>1280x720</option><option>1600x900</option><option>1920x1080</option><option>2560x1440</option></select></div>
       <div class="row"><label>Render quality</label><select data-nav data-k="renderScale"><option value="1">100% (sharpest)</option><option value="0.75">75%</option><option value="0.5">50% (fastest)</option></select></div>
+      <div class="row"><label>Battery saver (30 fps, lighter look)</label><input data-nav type="checkbox" data-k="saver"></div>
       <div class="row"><label>Fullscreen</label><button class="btn" data-nav id="s-fs">Toggle (F11)</button></div>
       ${rng('grain', 'Film grain')}<div class="row"><label>Light bloom &amp; beams</label><input data-nav type="checkbox" data-k="bloom"></div>
       <div class="row"><label>Advanced light &amp; glitch FX</label><input data-nav type="checkbox" data-k="post"></div>
@@ -260,6 +261,7 @@ export class Menus {
       <div class="col" style="margin-top:14px"><button class="btn" data-nav data-back>Back</button></div>`);
     const apply = (el: HTMLInputElement | HTMLSelectElement) => {
       const k = el.dataset.k; if (!k) return; const v = el instanceof HTMLInputElement && el.type === 'checkbox' ? el.checked : el instanceof HTMLInputElement && el.type === 'range' ? Number(el.value) : k === 'renderScale' ? Number(el.value) : el.value;
+      if (k === 'saver') { const prev = JSON.parse(localStorage.getItem('wox.saverPrev') || 'null'); if (v === settings.saver) { /* input and change both fire: apply once */ } else if (v) { localStorage.setItem('wox.saverPrev', JSON.stringify({ post: settings.post, bloom: settings.bloom, renderScale: settings.renderScale, grain: settings.grain })); Object.assign(settings, { post: false, bloom: false, renderScale: 0.75, grain: 0.2 }); } else if (prev) { Object.assign(settings, prev); localStorage.removeItem('wox.saverPrev'); } settings.saver = !!v; this.syncSettings(); }
       (settings as any)[k] = v; saveSettings(); applyVolume(); document.body.classList.toggle('accent', settings.accent); this.h.applyDisplay();
     };
     this.set.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-k]').forEach((el) => { el.addEventListener('input', () => apply(el)); el.addEventListener('change', () => apply(el)); });
