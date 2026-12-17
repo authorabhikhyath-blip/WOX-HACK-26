@@ -8,15 +8,15 @@ export const CAT = { WORLD: 1, BOY: 2, PROP: 4, ENEMY: 8, ROPE: 16, RAG: 32, SEN
 
 /** Data tuning in one place: tweak feel here. */
 export const TUNE = {
-  runSpeed: 4.3, accelGround: 55, accelAir: 24, jump: 9.2, jumpCut: 0.5, coyote: 0.1, buffer: 0.12,
-  hangGravity: 0.6, fallGravity: 1.25, grabSpeed: 0.42, pumpForce: 10,
+  runSpeed: 4.7, accelGround: 95, accelAir: 40, brake: 130, jump: 9.4, jumpCut: 0.38, coyote: 0.13, buffer: 0.15,
+  hangGravity: 0.6, fallGravity: 1.5, grabSpeed: 0.42, pumpForce: 10,
   boyW: 0.44, boyH: 1.28,
   swingWindup: 0.16, swingActive: 0.14, swingRecover: 0.32, swingReach: 1.75,
   throwSpeed: 15.5, invuln: 0.9,
   dashSpeed: 13.5, dashTime: 0.17, dashCd: 0.7,
   stamina: { max: 100, regen: 34, delay: 0.55, resume: 30, sprintDrain: 15, sprintMult: 1.55, dash: 20 },
   atk: {
-    light: { windup: 0.12, active: 0.13, recover: 0.26, reach: 1.75, h: 0.6, dmg: 1, cost: 14, kb: 6 },
+    light: { windup: 0.09, active: 0.13, recover: 0.2, reach: 1.75, h: 0.6, dmg: 1, cost: 14, kb: 6 },
     heavy: { windup: 0.34, active: 0.16, recover: 0.5, reach: 2.25, h: 0.78, dmg: 2, cost: 28, kb: 10 },
     sprint: { windup: 0.07, active: 0.17, recover: 0.4, reach: 2.2, h: 0.62, dmg: 1, cost: 18, kb: 9, lunge: 9.5 },
     plunge: { windup: 0, active: 9, recover: 0.25, reach: 0, h: 0, dmg: 2, cost: 22, kb: 8, speed: 17 },

@@ -15,6 +15,9 @@
 | Speak, touch mask, hold lever | E | Y | free |
 | Pause, NPC Brain Inspector, hit boxes | Esc, F2, F4 | Start, Back | |
 
+## Movement feel
+Run 4.7 m/s with 95 m/s² acceleration and a 130 m/s² brake (turn-arounds snap instead of sliding), air control 40, jump buffer 0.15 s, coyote time 0.13 s, jump cut 0.38, fall gravity x1.5, light attack wind-up 0.09 s and 60 % walk speed while swinging. Render interpolation blends the last two 60 Hz steps, so it stays smooth on 120/144 Hz screens. Run and sprint frames are synced to ground speed (no foot sliding), skin textures use mipmaps and pixel-snapped placement for a sharper image.
+
 ## Stamina
 One shared pool of 100. It starts refilling 0.55 s after you last spent any. Run it to zero and you are **winded**: no sprint, attack or dash until it recovers to 30. The bar appears under LIFE only when it is not full, flashes white when an action is refused, and a hint explains it the first time you get low. Adaptive help (after repeated deaths) refills faster.
 

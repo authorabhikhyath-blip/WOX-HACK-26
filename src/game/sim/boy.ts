@@ -13,6 +13,7 @@ export class Boy {
   rope: Rope | null = null; ropeJoint: planck.Joint | null = null; ropeIdx = 0; ropeCd = 0; ropeLen = 0;
   walkPhase = 0; wasGround = false; lastVy = 0; stepT = 0; airT = 0; mat = 'dirt'; noise = 0; aimAngle = -0.6;
   stamina = TUNE.stamina.max; maxStamina = TUNE.stamina.max; stamDelay = 0; exhausted = false; sprinting = false; atk: AtkKind | null = null; atkTotal = 0; plunging = false; slamT = 0; noStamT = 0; assistRegen = 1;
+  prevX = 0; prevY = 0;
   events: SimEvent[] = [];
   /** ropes to test attach against (set by Level) */
   ropes: Rope[] = [];
@@ -28,6 +29,8 @@ export class Boy {
     this.body.setUserData(this);
   }
 
+  /** Position blended between the last two fixed steps: keeps motion smooth on 120/144 Hz screens. */
+  lerpPos(a: number) { const p = this.pos; return { x: this.prevX + (p.x - this.prevX) * a, y: this.prevY + (p.y - this.prevY) * a }; }
   get pos() { return this.body.getPosition(); }
   get onGround() { return this.feet > 0; }
   get vx() { return this.body.getLinearVelocity().x; }
@@ -95,7 +98,7 @@ export class Boy {
 
   /** One fixed step. a.* are the latched inputs for this step. */
   step(a: Actions, solids?: { rocks: () => planck.Body | null }) {
-    const dt = DT; void solids;
+    const dt = DT; void solids; this.prevX = this.pos.x; this.prevY = this.pos.y;
     if (this.invuln > 0) this.invuln -= dt; if (this.hurtT > 0) this.hurtT -= dt; if (this.ropeCd > 0) this.ropeCd -= dt;
     if (this.noStamT > 0) this.noStamT -= dt;
     if (this.dead) return;
@@ -137,9 +140,10 @@ export class Boy {
     if (this.sprinting) { this.stamina = Math.max(0, this.stamina - TUNE.stamina.sprintDrain * dt); this.stamDelay = TUNE.stamina.delay; if (this.stamina <= 0) { this.sprinting = false; this.exhausted = true; this.events.push({ t: 'exhausted' }); } }
 
     // ---------------- horizontal
-    let target = locked ? v.x : a.x * TUNE.runSpeed * (this.grabJoint ? TUNE.grabSpeed : 1) * (this.swingT > 0 && ground && this.atk !== 'sprint' ? 0.35 : 1) * (this.crouching ? 0 : 1) * (this.sprinting ? TUNE.stamina.sprintMult : 1);
+    let target = locked ? v.x : a.x * TUNE.runSpeed * (this.grabJoint ? TUNE.grabSpeed : 1) * (this.swingT > 0 && ground && this.atk !== 'sprint' ? 0.6 : 1) * (this.crouching ? 0 : 1) * (this.sprinting ? TUNE.stamina.sprintMult : 1);
     if (this.throwT > 0 && ground) target *= 0.3;
-    const acc = ground ? TUNE.accelGround : TUNE.accelAir;
+    if (this.atk === 'sprint' && this.swingT > 0 && !locked) target = this.facing * TUNE.atk.sprint.lunge * Math.min(1, (this.swingT / this.atkTotal) * 1.7);   // the lunge slides, it does not stop dead
+    const braking = Math.abs(target) < Math.abs(v.x) || target * v.x < 0; const acc = ground ? (braking ? TUNE.brake : TUNE.accelGround) : (braking ? TUNE.accelAir * 1.4 : TUNE.accelAir);
     const f = m * clamp((target - v.x) / DT, -acc, acc);
     b.applyForceToCenter(new Vec2(f, 0), true);
     if (a.x !== 0 && !this.grabJoint && !locked && this.swingT <= 0) this.facing = a.x > 0 ? 1 : -1;

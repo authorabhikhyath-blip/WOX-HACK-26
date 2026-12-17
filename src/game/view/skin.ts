@@ -32,7 +32,7 @@ export class Skin {
       const m: SkinManifest = await (await fetch(`/skins/${id}/skin.json`, { cache: 'no-store' })).json(); if (my !== this.seq) return true; if (m.mode === 'procedural') { this.m = m; this.loadedId = id; return true; }
       const files = new Set<string>(); Object.values(m.parts ?? {}).forEach((p) => p && files.add(p.img)); Object.values(m.frames?.states ?? {}).forEach((a) => a.forEach((f) => files.add(f))); Object.values(m.npcs ?? {}).forEach((n) => files.add(n.img));
       const loaded = await Promise.all([...files].map(async (f) => [f, await Assets.load<Texture>(`/skins/${id}/${f}`)] as const)); if (my !== this.seq) return true;
-      loaded.forEach(([f, tx]) => this.tex.set(f, tx)); this.m = m; this.loadedId = id; return true;
+      loaded.forEach(([f, tx]) => { tx.source.scaleMode = 'linear'; try { tx.source.autoGenerateMipmaps = true; tx.source.style.mipmapFilter = 'linear'; tx.source.updateMipmaps?.(); } catch { /* older GPU path */ } this.tex.set(f, tx); }); this.m = m; this.loadedId = id; return true;
     } catch (e) { console.warn('[skin] failed to load', id, e); this.m = null; return false; }
   }
 
@@ -46,7 +46,7 @@ export class Skin {
   }
 
   /** Update the hero sprites from the skeleton (parts mode) or pick a frame (frames mode). Returns false if this skin does not draw the hero. */
-  drawHero(skel: Skel, o: { facing: 1 | -1; state: string; t: number; speed: number; armed?: boolean; progress?: number }): boolean {
+  drawHero(skel: Skel, o: { facing: 1 | -1; state: string; t: number; speed: number; armed?: boolean; progress?: number; phase?: number }): boolean {
     this.used = 0; this.pool.forEach((s) => (s.visible = false)); if (this.frameSprite) this.frameSprite.visible = false; const m = this.m; if (!m) return false; const f = o.facing;
     if (m.mode === 'parts' && m.parts) {
       const P = m.parts; this.root.sortableChildren = true; const lg = skel.legs, ar = skel.arms;
@@ -61,7 +61,7 @@ export class Skin {
       const F = m.frames; const FB: Record<string, string> = { heavy: 'slash', sprintSlash: 'slash', plunge: 'fall', sprint: 'run', slash: 'idle', fall: 'jump' };
       const key = [o.armed ? o.state + '_armed' : '', o.state, FB[o.state] ?? '', o.armed ? 'idle_armed' : '', 'idle'].find((k) => k && F.states[k]?.length) ?? 'idle'; const list = F.states[key] ?? []; if (!list.length) return false;
       const attack = ['slash', 'heavy', 'sprintSlash', 'plunge'].includes(o.state) && (o.progress ?? -1) >= 0;   // attacks are driven by the swing timeline, not a free-running clock
-      const idx = attack ? Math.min(list.length - 1, Math.floor((o.progress as number) * list.length)) : Math.floor(o.t * F.fps * (o.state === 'sprint' ? 1.15 : 1)) % list.length; const tex = this.tex.get(list[idx]); if (!tex) return false;
+      const idx = attack ? Math.min(list.length - 1, Math.floor((o.progress as number) * list.length)) : (o.state === 'run' || o.state === 'sprint') && o.phase !== undefined ? Math.floor((((o.phase * (o.state === 'sprint' ? 0.8 : 1)) % 3.8) / 3.8) * list.length) % list.length : Math.floor(o.t * F.fps) % list.length; const tex = this.tex.get(list[idx]); if (!tex) return false;
       let s = this.frameSprite; if (!s) { s = new Sprite(); this.frameSprite = s; this.root.addChild(s); }
       const an = F.anchor ?? [0.5, 1]; s.visible = true; s.texture = tex; s.anchor.set(an[0], an[1]); const h = F.height; s.height = h; s.width = h * (tex.width / tex.height) * f; s.position.set(0, 0); s.zIndex = 5; return true;
     }

@@ -201,7 +201,7 @@ export class Game {
     this.lastZoom += (zt - this.lastZoom) * Math.min(1, dt * 1.4); this.punch *= Math.max(0, 1 - dt * 7);
     this.cam.x += (camTargetX - this.cam.x) * Math.min(1, dt * 4.5); const ty = 5.05 + Math.max(-3, Math.min(3, (tgt.y - 7.4) * 0.55)); this.cam.y += (ty - this.cam.y) * Math.min(1, dt * 3); this.cam.zoom = this.lastZoom + this.punch;
     this.trauma = Math.max(this.trauma, Math.min(1, L.shake * 0.8)); this.trauma = Math.max(0, this.trauma - dt * 1.15); this.cam.shake = this.trauma * this.trauma * 3.2 * settings.shake;
-    this.view.update(L, this.cam, dt, this.talkingId, { wallGap: L.gap });
+    this.view.alpha = Math.min(1, this.acc / STEP); this.view.update(L, this.cam, dt, this.talkingId, { wallGap: L.gap });
     this.tutor.update(L, this.controls, this.t / 1000, (performance.now() - this.story.startedAt) / 1000 - (this.wakeLock > 0 ? 0 : 0), b.crouching, this.story.talkedTo.size > 0, this.mode === 'play' && !this.menus.blocking && this.wakeLock <= 0);
     this.menus.setStatic(L.gap, this.mode === 'play');
     this.menus.setJourney(b.pos.x / def.boss.sealX, L.lanternLit, `ECHOES ${L.echoes.filter((e) => e.taken).length}/${L.echoes.length}`);

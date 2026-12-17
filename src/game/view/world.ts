@@ -23,7 +23,7 @@ export class WorldView {
   sky!: Sprite; far!: TilingSprite; mid!: TilingSprite; fogA!: TilingSprite; fogB!: TilingSprite; fg!: TilingSprite; hang!: TilingSprite; vignette!: Sprite;
   glow = makeGlow(); beamTex = makeBeam(); glows: Sprite[] = []; backdrop?: Backdrop; W = 0; H = 0; S = 1; t = 0; noise = new NoiseFilter({ noise: 0.25, seed: 1 }); grey = new ColorMatrixFilter();
   wallG = new Graphics(); god = new GodrayFilter({ angle: 28, gain: 0.38, lacunarity: 2.5, alpha: 0.26, parallel: true }); glitch = new GlitchFilter({ slices: 14, offset: 22, direction: 0, fillMode: 2, average: false }); shock = new ShockwaveFilter({ speed: 520, amplitude: 26, wavelength: 170, brightness: 1.15, radius: -1 }); zoomBlur = new ZoomBlurFilter({ strength: 0.12, innerRadius: 70, radius: -1 }); shockT = -1; zoomT = 0; glitchT = 0; curS = 1; zoomOn = false;
-  flashSpr!: Sprite; flashT = 14; flashV = 0; thunder?: () => void;
+  alpha = 1; flashSpr!: Sprite; flashT = 14; flashV = 0; thunder?: () => void;
   nums = new Container(); numList: { t: Text; x: number; y: number; vy: number; life: number; max: number; big: boolean }[] = []; debugBoxes = false;
   skin = new Skin(); accent = 0xffffff; lightLevel = 1; fx = new Fx(); heroG = new Graphics(); squash = new Spring(0, 220, 14); speedS = new Spring(0, 90, 15); leanS = new Spring(0, 80, 12); crouchS = new Spring(0, 70, 13); slash = { t: 99, facing: 1 as 1 | -1, x: 0, y: 0, kind: 'light' }; trail: { x: number; y: number; f: 1 | -1; t: number }[] = []; wakeT = 0;
 
@@ -214,7 +214,7 @@ export class WorldView {
       if (L.boss.active && L.boss.shield > 0) { g.circle(bs.sealX, ssy - 4.5, 3.4 + Math.sin(t * 4) * 0.1).fill({ color: 0xffffff, alpha: 0.08 }); g.circle(bs.sealX, ssy - 4.5, 3.4).stroke({ width: 0.05, color: 0xffffff, alpha: 0.6 }); } }
     for (const w of L.waves) { g.poly([w.x - 0.55, gy0, w.x - 0.1, gy0 - w.h * 1.6, w.x + 0.3, gy0 - w.h, w.x + 0.55, gy0]).fill({ color: 0xffffff, alpha: 0.85 }); this.glowAt(gi++, w.x, gy0 - 0.5, 3.4, 0.5); }
     // --- hero (or ragdoll). The hero lives in its own Graphics so squash & stretch can deform the whole silhouette.
-    const b = L.boy; const bp = b.pos; const hg = this.heroG; hg.clear(); this.skin.root.visible = false;
+    const b = L.boy; const bp = b.dead ? b.pos : (b.prevX === 0 && b.prevY === 0 ? b.pos : b.lerpPos(Math.max(0, Math.min(1, this.alpha)))); const hg = this.heroG; hg.clear(); this.skin.root.visible = false;
     this.fx.update(dt); const sq = this.squash.step(0, dt);
     if (!b.dead) {
       const blink = b.invuln > 0 && Math.floor(t * 18) % 2 === 0 && b.hurtT <= 0;
@@ -224,9 +224,9 @@ export class WorldView {
       if (!blink) {
         const pose = { x: 0, y: 0, facing: b.facing, speed: spd, phase: b.walkPhase * 4, air: b.onGround ? undefined : b.vy, swing: b.swingProgress() >= 0 ? b.swingProgress() * 0.9 : undefined, dash: b.dashT > 0, hurt: b.hurtT > 0, crouch, lean, stab: b.crouching && L.windActive, hold: talking === null && L.bridge.hold > 0, blade: b.hasBlade, t, color: 0x000000 };
         let skinned = false; let o: ReturnType<typeof drawFigure>;
-        if (this.skin.mode !== 'procedural') { const skel: Skel = { hip: { x: 0, y: 0 }, sh: { x: 0, y: 0 }, head: { x: 0, y: 0 }, legs: [], arms: [], blade: null, headR: 0.115 }; o = drawFigure(NullG, { ...pose, skel }); skinned = this.skin.drawHero(skel, { facing: b.facing, state: this.heroState(b), t, speed: spd, armed: b.hasBlade, progress: b.swingProgress() }); }
+        if (this.skin.mode !== 'procedural') { const skel: Skel = { hip: { x: 0, y: 0 }, sh: { x: 0, y: 0 }, head: { x: 0, y: 0 }, legs: [], arms: [], blade: null, headR: 0.115 }; o = drawFigure(NullG, { ...pose, skel }); skinned = this.skin.drawHero(skel, { facing: b.facing, state: this.heroState(b), t, speed: spd, armed: b.hasBlade, progress: b.swingProgress(), phase: b.walkPhase }); }
         else o = null as never;
-        if (!skinned) o = drawFigure(hg, pose); else { this.skin.root.visible = true; this.skin.root.position.set(bp.x, bp.y + 0.64); this.skin.root.scale.set(sx, sy); }
+        if (!skinned) o = drawFigure(hg, pose); else { this.skin.root.visible = true; this.skin.root.position.set(Math.round(bp.x * this.curS) / this.curS, Math.round((bp.y + 0.64) * this.curS) / this.curS); this.skin.root.scale.set(sx, sy); }
         const wx = (lx: number, ly: number) => ({ x: bp.x + lx * sx, y: bp.y + 0.64 + ly * sy });
         const hd = wx(o.head.x, o.head.y); if (b.winding) this.glowAt(gi++, hd.x, hd.y + 0.25, 1.3 + b.swingProgress() * 4, 0.5); if (!skinned) drawEyes(hg, o.head, b.facing, 1, 1); if (!skinned || this.skin.eyes) this.glowAt(gi++, hd.x + b.facing * 0.04, hd.y, skinned ? 0.9 : 1.1, skinned ? 0.55 : 0.9);
         // the ribbon on his wrist (white in strict B&W mode, red with the accent toggle) with follow-through
