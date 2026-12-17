@@ -32,7 +32,7 @@ Attacks, sprint and dash share **one stamina pool**. See `docs/FEATURES.md`.
 In conversation: type anything, pick a thought, or speak (🎤 / X). Esc / B leaves. Home screen → Settings has resolution, render quality, grain, audio output & input device, brain mode.
 
 ## Documentation
-`docs/ARCHITECTURE.md` (how it is built) · `docs/FEATURES.md` (every mechanic and number) · `docs/pitch/` (the judges deck, .pptx and .pdf) · `docs/SKINS.md` (drop-in art) · `docs/WORKFLOW.md` (two-dev branch flow)
+`docs/ARCHITECTURE.md` (how it is built) · `docs/FEATURES.md` (every mechanic and number) · `docs/pitch/` (the short visual judges deck, plus a `_detailed` version; .pptx and .pdf) · `docs/SKINS.md` (drop-in art) · `docs/WORKFLOW.md` (two-dev branch flow)
 
 ## Progress showcase
 Screenshots of every key moment plus animated clips: **[docs/PROGRESS.md](docs/PROGRESS.md)**. Regenerate them any time with the game running:
