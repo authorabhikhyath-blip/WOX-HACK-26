@@ -1,0 +1,21 @@
+{
+  "name": "wox-hack-26-beyond-scripted-npcs",
+  "private": true,
+  "version": "0.1.0",
+  "description": "PS 9.11 Beyond Scripted NPCs - pixel stick-figure RPG platformer with AI-driven NPCs (Phaser 4 + Vite + TS)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --config vite/config.dev.mjs --host",
+    "build": "tsc --noEmit && vite build --config vite/config.prod.mjs",
+    "preview": "vite preview --config vite/config.prod.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "phaser": "^4.3.0"
+  },
+  "devDependencies": {
+    "typescript": "~5.7.2",
+    "vite": "^6.3.1",
+    "terser": "^5.39.0"
+  }
+}
