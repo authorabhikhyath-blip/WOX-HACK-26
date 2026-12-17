@@ -19,7 +19,7 @@ export const cards: Record<string, NpcCard> = Object.fromEntries((data.npcs as N
 
 export interface Telemetry { player_hp: number; distance_to_static_wall: number; deaths_count: number; current_puzzle_state: string; zone: string; maskCorrect?: number }
 export interface Reply {
-  dialogue: string; emotion: Emotion; trust_delta: number; world_action: WorldAction; memory_entry: string | null;
+  dialogue: string; emotion: Emotion; trust_delta: number; world_action: WorldAction; memory_entry: string | null; reason?: string;
   provider: string; model: string; ms: number; retrieved: string[]; raw: string; trust: number;
 }
 
@@ -178,6 +178,23 @@ export class Mind {
     return { dialogue: say, emotion: emo, trust_delta: d, world_action: act, memory_entry: mem, provider: 'offline', model: 'rules+memory', ms: Math.round(performance.now() - t0), retrieved: lore, raw: '(offline brain: no model call)', trust: before, strong: Math.abs(d) >= 18 || threat, ...(tag ? { tag } : {}) } as Reply;
   }
 
+  /** A plain-language answer to "why did trust move (or not)?" shown under every reply. Derived from what the player said, the delta, and the unlock thresholds. */
+  private explain(r: Reply, text: string, before: number): string {
+    const n = this.card.name; const id = n.toLowerCase(); const d = r.trust_delta; const after = this.st.trust; const mem = (r.memory_entry ?? '').replace(/^Player\s*/i, '').replace(/^"|"$/g, '').slice(0, 90);
+    const need = id.includes('vane') ? { t: 50, w: 'open the Mirror Gate' } : id.includes('marrow') ? { t: 60, w: 'hold his lever' } : id.includes('sera') ? { t: 50, w: 'fight beside you' } : null;
+    const hint = id.includes('vane') ? 'Show you saw through him: correct his claim about the Festival, or state a real reason you must pass.' : id.includes('marrow') ? 'Be honest and gentle: promise you will not leave him, share something true. Threats and orders break his trust.' : id.includes('sera') ? 'Ask about the Severance, say what you are fighting for, or offer to stand beside her.' : 'Answer with a reason, not a threat.';
+    let why: string;
+    if (d >= 15) why = `${n} felt heard${mem ? ': ' + mem : ' (honest and specific)'}.`;
+    else if (d > 0) why = `A small step: ${n} is warming, but wants something more concrete.`;
+    else if (d === 0) why = `Nothing to hold on to: ${text.trim().length < 12 ? 'that was very short' : 'too vague, off topic, or a request without a reason'}.`;
+    else if (d > -10) why = `${n} was not convinced (politeness, pleading or mockery does not earn trust).`;
+    else why = `${n} took that as a threat or an insult${mem ? ': ' + mem : ''}.`;
+    const status = need ? (after >= need.t ? ` Trust ${after}: enough to ${need.w}. Ask.` : ` Trust ${after}/${need.t} needed to ${need.w}.`) : '';
+    const tip = need && (d <= 0 || after < need.t) ? ` Try: ${hint}` : '';
+    const off = (r as any).provider === 'offline' ? ' (offline brain)' : '';
+    void before; return why + status + tip + off;
+  }
+
   /** Validate and commit: clamp, gate actions on trust, write to shared memory. */
   private commit(userText: string, r: Reply) {
     r.trust_delta = clamp(r.trust_delta, -30, 30); const nt = clamp(this.st.trust + r.trust_delta, 0, 100);
@@ -185,7 +202,7 @@ export class Mind {
     if (r.world_action === 'OPEN_GATE' && nt < 50) r.world_action = 'NONE';
     if (r.world_action === 'DROP_BRIDGE' && nt < 60) r.world_action = 'NONE';
     if (r.world_action === 'JOIN_BOSS_FIGHT' && nt < 50) r.world_action = 'NONE';
-    this.st.trust = nt; r.trust = nt;
+    const before = this.st.trust; this.st.trust = nt; r.trust = nt; r.reason = this.explain(r, userText, before);
     if (r.memory_entry) sharedMemory.add({ npc: this.card.name, text: r.memory_entry, tag: (r as any).tag });
     else if (/promise|swear|will not leave|won'?t leave/i.test(userText)) sharedMemory.add({ npc: this.card.name, text: `Player told ${this.card.name}: "${userText.slice(0, 90)}"`, tag: 'kind' });
     this.st.history.push({ role: 'user', content: userText }, { role: 'assistant', content: r.dialogue }); this.st.history = this.st.history.slice(-14); this.st.met = true; this.save();

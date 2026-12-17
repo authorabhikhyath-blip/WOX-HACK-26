@@ -110,3 +110,10 @@ table.ctl { border-collapse:collapse; width:100%; } table.ctl td { padding:4px 1
 .ob-nav { display:flex; align-items:center; justify-content:space-between; margin-top:20px; } .ob-nav .dots { display:flex; gap:8px; } .ob-nav .dots i { width:8px; height:8px; border-radius:50%; border:1px solid #777; } .ob-nav .dots i.on { background:#fff; border-color:#fff; }
 .ob-btns { display:flex; gap:10px; } .link { background:none; border:0; color:var(--dim); font:inherit; font-size:16px; cursor:pointer; text-decoration:underline; } .btn.pri { border-color:#e9e9e9; }
 @media (max-width:760px) { .ob-cards { grid-template-columns:1fr; } .ob-grid { grid-template-columns:1fr; } }
+
+/* dialogue input must stay readable in every focus state (the generic .nav-focus rule made it black on black) */
+#dlg input[type=text], #dlg input[type=text]:focus, #dlg input[type=text].nav-focus { color:#fff !important; background:rgba(0,0,0,.78) !important; border-color:#bbb; caret-color:#fff; font-size:20px; }
+#dlg input[type=text]::placeholder { color:#8e8e8e; }
+#dlg .why { display:none; margin-top:4px; font-size:16px; line-height:1.3; color:#bdbdbd; font-family:'Jost'; font-weight:300; max-width:760px; }
+#dlg .why.show { display:block; } #dlg .why b { font-weight:500; margin-right:8px; padding:1px 8px; border:1px solid #777; } #dlg .why b.up { color:#fff; border-color:#fff; } #dlg .why b.down { color:#aaa; border-style:dashed; }
+#dlg .why { background:rgba(0,0,0,.6); padding:6px 10px; }

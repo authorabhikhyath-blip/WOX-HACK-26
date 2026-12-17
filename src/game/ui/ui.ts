@@ -85,7 +85,7 @@ class Dialogue {
   init() {
     this.el = document.createElement('div'); this.el.id = 'dlg'; this.el.className = 'overlay';
     this.el.innerHTML = `<div class="panel"><canvas></canvas>
-      <div><span class="name"></span><span class="role"></span><span class="trust hint"></span></div>
+      <div><span class="name"></span><span class="role"></span><span class="trust hint"></span><div class="why"></div></div>
       <div class="text"></div>
       <div><div class="chips"></div>
       <div class="inrow" style="margin-top:8px"><input type="text" data-nav maxlength="220" placeholder="Speak freely…  (Enter)" /><button class="btn" data-nav data-send>Say</button><button class="btn" data-nav data-mic>🎤 Voice</button><button class="btn" data-nav data-close>Leave</button></div></div></div>`;
@@ -101,10 +101,11 @@ class Dialogue {
   open(mind: Mind, getTele: () => Telemetry, onClose: () => void, opts: DlgOpts) {
     this.mind = mind; this.getTele = getTele; this.onClose = onClose; this.opts = opts; this.open_ = true; this.busy = false; this.el.classList.add('show');
     $('.name', this.el).textContent = mind.card.name; $('.role', this.el).textContent = mind.card.role.length > 44 ? mind.card.role.slice(0, 42).replace(/\s+\S*$/, '') + '…' : mind.card.role; $<HTMLInputElement>('input', this.el).placeholder = opts.placeholder ?? 'Speak freely…  (Enter)';
-    this.trustUI(); this.chips(opts.chips ?? mind.chips()); padNav.setActive(this.el); padNav.onBack = () => this.close(); padNav.onX = () => this.mic(); inspector.set(mind, mind.last, null);
+    $('.why', this.el).classList.remove('show'); this.trustUI(); this.chips(opts.chips ?? mind.chips()); padNav.setActive(this.el); padNav.onBack = () => this.close(); padNav.onX = () => this.mic(); inspector.set(mind, mind.last, null);
     this.say(opts.opening, opts.emotion ?? 'cynical'); sfx.confirm();
   }
   close() { if (!this.open_) return; this.open_ = false; this.el.classList.remove('show'); (document.activeElement as HTMLElement | null)?.blur?.(); stopSpeaking(); this.listen?.stop(); if (this.typing) clearInterval(this.typing); padNav.setActive(null); this.onClose(); }
+  private whyUI(r: Reply) { const w = $('.why', this.el); const d = r.trust_delta; w.innerHTML = `<b class="${d > 0 ? 'up' : d < 0 ? 'down' : 'flat'}">Trust ${d > 0 ? '+' : ''}${d}</b> ${(r.reason ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!))}`; w.classList.add('show'); }
   private trustUI() { $('.trust', this.el).innerHTML = `trust ${this.mind!.trust}<span class="meter"><i style="width:${this.mind!.trust}%"></i></span>`; }
   private chips(list: string[]) {
     const box = $('.chips', this.el); box.innerHTML = '';
@@ -124,7 +125,7 @@ class Dialogue {
     $('.text', this.el).innerHTML = `<span class="hint">${text.replace(/[<>&]/g, '')}</span><br><span class="think">${this.mind.card.name} listens</span>`;
     drawFace($<HTMLCanvasElement>('canvas', this.el), this.mind.card.color, 'cynical'); sfx.select();
     const r = await this.mind.ask(text, this.getTele()); this.busy = false; if (!this.open_) return;
-    this.say(r.dialogue, r.emotion); this.trustUI(); inspector.set(this.mind, r, this.getTele()); this.opts.onReply?.(r, text);
+    this.say(r.dialogue, r.emotion); this.trustUI(); this.whyUI(r); inspector.set(this.mind, r, this.getTele()); this.opts.onReply?.(r, text);
   }
   private async mic() {
     if (this.listen) { this.listen.stop(); return; }
