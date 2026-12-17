@@ -13,6 +13,7 @@ export interface LevelDef {
   blade: { x: number };
   gate: { x: number; masks: number[] };            // Mirror Gate (puzzle 1)
   bridge: { x0: number; x1: number; plateX: number; marrowX: number };   // puzzle 2
+  hourglass?: { x0: number; cells: number; w: number; raise: number; period: number; tele: number };   // puzzle 3: Inverted Hourglass (Sera)
   rubbleZone: [number, number];
   npcs: { id: string; x: number; talkRange: number }[];
   boss: { triggerX: number; x: number; sealX: number };

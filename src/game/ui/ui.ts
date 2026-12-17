@@ -166,7 +166,7 @@ export class Menus {
 
   init() {
     this.pressure = document.createElement('div'); this.pressure.id = 'pressure'; root().appendChild(this.pressure);
-    this.hud = document.createElement('div'); this.hud.id = 'hud'; this.hud.innerHTML = `<div class="lbl">LIFE</div><div class="bar"><div class="fill"></div></div>`; root().appendChild(this.hud);
+    this.hud = document.createElement('div'); this.hud.id = 'hud'; this.hud.innerHTML = `<div class="lbl">LIFE</div><div class="bar"><div class="fill"></div></div><div class="lbl s">STAMINA</div><div class="bar st"><div class="fill"></div></div>`; root().appendChild(this.hud);
     this.zoneEl = document.createElement('div'); this.zoneEl.id = 'zone'; root().appendChild(this.zoneEl);
     this.journeyEl = document.createElement('div'); this.journeyEl.id = 'journey'; this.journeyEl.innerHTML = '<div class="track"><div class="fill"></div></div><div class="pips"></div><div class="cnt"></div>'; root().appendChild(this.journeyEl);
     this.echoEl = document.createElement('div'); this.echoEl.id = 'echo'; root().appendChild(this.echoEl);
@@ -200,14 +200,15 @@ export class Menus {
       <div class="rules">
         <div><b>FORWARD ONLY</b>The Unmaking eats everything behind you. Stand still and it speeds up.</div>
         <div><b>LIFE</b>A thin bar appears when you are hurt. Lanterns heal you and save your place. You can never run out of tries.</div>
+        <div><b>STAMINA</b>Sprint, attacks and dash share one pool. Rest and it refills; run it dry and you are winded for a moment.</div>
         <div><b>SPEAK TO EVERYONE</b>They are minds, not scripts. They remember what you say, and your words change the world.</div>
       </div>
       <div class="cols">
         <div class="kb"><h3>Keyboard &amp; mouse</h3>
           <div class="kgrid">
             <div class="kc c1 r1">${k('W')}<i>jump</i></div><div class="kc c0 r2">${k('A')}<i>left</i></div><div class="kc c1 r2">${k('S')}<i>crouch</i></div><div class="kc c2 r2">${k('D')}<i>right</i></div>
-            <div class="kc c4 r1">${k('E')}<i>speak · use · hold</i></div><div class="kc c5 r1">${k('J')}<i>blade</i></div><div class="kc c6 r1">${k('Click', 'wide')}<i>blade</i></div>
-            <div class="kc c0 r3 span3">${k('Space', 'xl')}<i>jump (hold = higher)</i></div><div class="kc c4 r2 span2">${k('Shift', 'wide')}<i>dash · invulnerable</i></div>
+            <div class="kc c4 r1">${k('E')}<i>speak · use · hold</i></div><div class="kc c5 r1">${k('J')}<i>light attack</i></div><div class="kc c6 r1">${k('L')}<i>heavy attack</i></div>
+            <div class="kc c0 r3 span3">${k('Space', 'xl')}<i>jump (hold = higher)</i></div><div class="kc c4 r2 span2">${k('Shift', 'wide')}<i>dash · invulnerable</i></div><div class="kc c6 r2">${k('Ctrl')}<i>sprint</i></div>
             <div class="kc c4 r3">${k('Esc')}<i>pause</i></div><div class="kc c5 r3">${k('F2')}<i>NPC brain</i></div><div class="kc c6 r3">${k('H')}<i>this guide</i></div>
           </div></div>
         <div class="pad"><h3>Controller</h3>
@@ -285,7 +286,11 @@ export class Menus {
   get blocking() { return this.stack.length > 0 || dialogue.active || this.cine.el.classList.contains('show'); }
   tipText(t: string | null) { this.tip.style.display = t ? 'block' : 'none'; if (t) this.tip.textContent = t; }
   zoneCard(name: string, objective: string) { this.zoneEl.innerHTML = `${name}<small>${objective}</small>`; this.zoneEl.classList.remove('show'); void this.zoneEl.offsetWidth; this.zoneEl.classList.add('show'); }
-  setHealth(frac: number, show: boolean) { this.hud.classList.toggle('show', show); this.hud.classList.toggle('low', frac < 0.3); ($('.fill', this.hud) as HTMLElement).style.width = `${Math.max(0, frac) * 100}%`; }
+  setHealth(frac: number, show: boolean, stam = 1, exhausted = false) {
+    const showSt = stam < 0.999 || exhausted; this.hud.classList.toggle('show', show || showSt); this.hud.classList.toggle('low', frac < 0.3); this.hud.classList.toggle('exh', exhausted);
+    ($('.bar:not(.st) .fill', this.hud) as HTMLElement).style.width = `${Math.max(0, frac) * 100}%`; ($('.bar.st .fill', this.hud) as HTMLElement).style.width = `${Math.max(0, stam) * 100}%`;
+  }
+  flashStamina() { this.hud.classList.add('show', 'deny'); window.setTimeout(() => this.hud.classList.remove('deny'), 380); }
   setPressure(v: number) { this.pressure.style.opacity = String(Math.max(0, Math.min(1, v))); }
   blackout(on: boolean, text = '') { this.fade.innerHTML = text ? `<div class="fw">${text.replace(/\n/g, '<br>')}</div>` : ''; this.fade.style.opacity = on ? '1' : '0'; }
   setJourney(frac: number, lit: boolean[], echoes: string) { ($('.fill', this.journeyEl) as HTMLElement).style.width = `${Math.max(0, Math.min(1, frac)) * 100}%`; const pips = $('.pips', this.journeyEl); if (pips.children.length !== lit.length) pips.innerHTML = lit.map(() => '<i></i>').join(''); lit.forEach((l, i) => (pips.children[i] as HTMLElement).classList.toggle('on', l)); $('.cnt', this.journeyEl).textContent = echoes; this.journeyEl.classList.toggle('show', true); }

@@ -1,4 +1,4 @@
-import { planck, Vec2, DT, CAT, TUNE, clamp, SimEvent } from './core';
+import { planck, Vec2, DT, CAT, TUNE, clamp, SimEvent, AtkKind } from './core';
 import type { Actions } from '../systems/input';
 
 export interface Rope { id: number; segs: planck.Body[]; anchor: planck.Vec2; anchorBody: planck.Body; len: number }
@@ -12,6 +12,7 @@ export class Boy {
   hasBlade = false; rocks = 0; dashT = 0; dashCd = 0; prevGrab = false; airDash = true; crouching = false; windPush = 0; invincible = 0; grabJoint: planck.Joint | null = null; grabbed: planck.Body | null = null;
   rope: Rope | null = null; ropeJoint: planck.Joint | null = null; ropeIdx = 0; ropeCd = 0; ropeLen = 0;
   walkPhase = 0; wasGround = false; lastVy = 0; stepT = 0; airT = 0; mat = 'dirt'; noise = 0; aimAngle = -0.6;
+  stamina = TUNE.stamina.max; maxStamina = TUNE.stamina.max; stamDelay = 0; exhausted = false; sprinting = false; atk: AtkKind | null = null; atkTotal = 0; plunging = false; slamT = 0; noStamT = 0; assistRegen = 1;
   events: SimEvent[] = [];
   /** ropes to test attach against (set by Level) */
   ropes: Rope[] = [];
@@ -31,6 +32,15 @@ export class Boy {
   get onGround() { return this.feet > 0; }
   get vx() { return this.body.getLinearVelocity().x; }
   get vy() { return this.body.getLinearVelocity().y; }
+  /** Shared stamina pool: attacks, dash and sprint all draw from it. Returns false (and tells the player) if there is not enough. */
+  spend(cost: number): boolean {
+    if (this.exhausted || this.stamina < cost * 0.6) { if (this.noStamT <= 0) { this.events.push({ t: 'noStamina' }); this.noStamT = 0.5; } return false; }
+    this.stamina = Math.max(0, this.stamina - cost); this.stamDelay = TUNE.stamina.delay;
+    if (this.stamina <= 0) { this.exhausted = true; this.events.push({ t: 'exhausted' }); }
+    return true;
+  }
+  get swingDmg() { return this.atk ? TUNE.atk[this.atk].dmg : 1; }
+  get swingKb() { return this.atk ? TUNE.atk[this.atk].kb : 6; }
   setHp(v: number) { this.hp = clamp(v, 0, this.maxHp); }
 
   damage(amount: number, fromX: number, lethal = false, cause = 'hurt') {
@@ -87,6 +97,7 @@ export class Boy {
   step(a: Actions, solids?: { rocks: () => planck.Body | null }) {
     const dt = DT; void solids;
     if (this.invuln > 0) this.invuln -= dt; if (this.hurtT > 0) this.hurtT -= dt; if (this.ropeCd > 0) this.ropeCd -= dt;
+    if (this.noStamT > 0) this.noStamT -= dt;
     if (this.dead) return;
     const b = this.body; const m = b.getMass(); const v = b.getLinearVelocity();
     const ground = this.onGround;
@@ -119,12 +130,14 @@ export class Boy {
     // ---------------- dash (blade-dash: brief i-frames, one air dash per jump)
     const dashEdge = a.grabHeld && !this.prevGrab; this.prevGrab = a.grabHeld;
     if (this.dashCd > 0) this.dashCd -= dt; if (ground) this.airDash = true;
-    if (dashEdge && this.dashCd <= 0 && !locked && (ground || this.airDash) && this.dashT <= 0) { this.dashT = TUNE.dashTime; this.dashCd = TUNE.dashCd; if (!ground) this.airDash = false; this.events.push({ t: 'dash' }); }
+    if (dashEdge && this.dashCd <= 0 && !locked && (ground || this.airDash) && this.dashT <= 0 && this.spend(TUNE.stamina.dash)) { this.dashT = TUNE.dashTime; this.dashCd = TUNE.dashCd; if (!ground) this.airDash = false; this.events.push({ t: 'dash' }); }
     if (this.dashT > 0) { this.dashT -= dt; b.setGravityScale(0); b.setLinearVelocity(new Vec2(this.facing * TUNE.dashSpeed, Math.min(0, v.y * 0.2))); this.state = 'dash'; if (this.dashT <= 0) b.setLinearVelocity(new Vec2(this.facing * TUNE.runSpeed, 0)); return; }
     this.crouching = a.down && ground;
+    this.sprinting = !!a.sprintHeld && a.x !== 0 && !this.exhausted && this.stamina > 0 && !this.crouching && !this.grabJoint && !locked && this.slamT <= 0 && !this.plunging;
+    if (this.sprinting) { this.stamina = Math.max(0, this.stamina - TUNE.stamina.sprintDrain * dt); this.stamDelay = TUNE.stamina.delay; if (this.stamina <= 0) { this.sprinting = false; this.exhausted = true; this.events.push({ t: 'exhausted' }); } }
 
     // ---------------- horizontal
-    let target = locked ? v.x : a.x * TUNE.runSpeed * (this.grabJoint ? TUNE.grabSpeed : 1) * (this.swingT > 0 && ground ? 0.35 : 1) * (this.crouching ? 0 : 1);
+    let target = locked ? v.x : a.x * TUNE.runSpeed * (this.grabJoint ? TUNE.grabSpeed : 1) * (this.swingT > 0 && ground && this.atk !== 'sprint' ? 0.35 : 1) * (this.crouching ? 0 : 1) * (this.sprinting ? TUNE.stamina.sprintMult : 1);
     if (this.throwT > 0 && ground) target *= 0.3;
     const acc = ground ? TUNE.accelGround : TUNE.accelAir;
     const f = m * clamp((target - v.x) / DT, -acc, acc);
@@ -147,10 +160,29 @@ export class Boy {
       for (const r of this.ropes) { const i = this.nearestSeg(r, hx, hy); if (i > 0) { this.attachRope(r, i); this.events.push({ t: 'rope' }); this.state = 'rope'; return; } }
     }
 
-    // ---------------- melee swing timeline (stick). Unarmed = weak shove handled in Level.
-    if (a.attackPressed && this.hasBlade && this.swingT <= 0 && !locked && !this.grabJoint) { this.swingT = TUNE.swingWindup + TUNE.swingActive + TUNE.swingRecover; this.swingHit.clear(); this.events.push({ t: 'swing' }); }
-    if (this.swingT > 0) this.swingT -= dt;
+    // ---------------- melee: light (tap), heavy (slow, 2 dmg), sprint-lunge (attack while sprinting), plunge (attack + down in the air)
+    const canAtk = this.hasBlade && this.swingT <= 0 && !locked && !this.grabJoint && !this.plunging;
+    if (canAtk && (a.attackPressed || a.heavyPressed)) {
+      let kind: AtkKind = a.heavyPressed ? 'heavy' : this.sprinting ? 'sprint' : 'light';
+      if (!ground && a.down && (a.attackPressed || a.heavyPressed)) kind = 'plunge';
+      if (this.spend(TUNE.atk[kind].cost)) {
+        this.atk = kind; this.swingHit.clear(); this.events.push({ t: 'swing', kind });
+        if (kind === 'plunge') { this.plunging = true; this.swingT = 9; this.atkTotal = 9; }
+        else { const d = TUNE.atk[kind]; this.atkTotal = d.windup + d.active + d.recover; this.swingT = this.atkTotal; if (kind === 'sprint') { this.sprinting = false; b.setLinearVelocity(new Vec2(this.facing * TUNE.atk.sprint.lunge, v.y)); } }
+      }
+    }
+    if (this.plunging) {
+      b.setGravityScale(1); const vv = b.getLinearVelocity(); b.setLinearVelocity(new Vec2(vv.x * 0.5, Math.max(vv.y, TUNE.atk.plunge.speed)));
+      if (ground) { this.plunging = false; this.swingT = TUNE.atk.plunge.recover; this.atkTotal = this.swingT; this.slamT = 0.14; this.swingHit.clear(); this.events.push({ t: 'slam', x: this.pos.x, y: this.pos.y + TUNE.boyH / 2 }); }
+    }
+    if (this.slamT > 0) this.slamT -= dt;
+    if (this.swingT > 0) { this.swingT -= dt; if (this.swingT <= 0) { this.atk = null; this.plunging = false; } }
     if (this.throwT > 0) this.throwT -= dt;
+
+    // ---------------- stamina regen (waits a beat after spending; faster while crouched; adaptive help speeds it up)
+    if (this.stamDelay > 0) this.stamDelay -= dt;
+    else if (!this.sprinting && this.stamina < this.maxStamina) { this.stamina = Math.min(this.maxStamina, this.stamina + TUNE.stamina.regen * (this.crouching ? 1.35 : 1) * this.assistRegen * dt); }
+    if (this.exhausted && this.stamina >= TUNE.stamina.resume) this.exhausted = false;
 
     // ---------------- footsteps & noise
     const speed = Math.abs(this.vx);
@@ -160,14 +192,18 @@ export class Boy {
     if (this.swingT > 0) this.state = ground ? this.state : 'air';
   }
 
-  /** Active swing hitbox in world space, or null. Windup -> active -> recover. */
+  /** Active attack hitbox in world space, or null. Windup -> active -> recover; shape depends on the attack kind. */
   swingBox(): { x0: number; y0: number; x1: number; y1: number } | null {
-    if (this.swingT <= 0) return null;
-    const total = TUNE.swingWindup + TUNE.swingActive + TUNE.swingRecover; const t = total - this.swingT;
-    if (t < TUNE.swingWindup || t > TUNE.swingWindup + TUNE.swingActive) return null;
-    const p = this.pos; const reach = TUNE.swingReach; const x1 = p.x + this.facing * reach;
-    return { x0: Math.min(p.x, x1), x1: Math.max(p.x, x1), y0: p.y - 0.6, y1: p.y + 0.6 };
+    const p = this.pos;
+    if (this.plunging) return { x0: p.x - 0.5, x1: p.x + 0.5, y0: p.y, y1: p.y + 1.1 };
+    if (this.slamT > 0) return { x0: p.x - 1.8, x1: p.x + 1.8, y0: p.y - 0.3, y1: p.y + 0.8 };
+    if (this.swingT <= 0 || !this.atk) return null;
+    const d = TUNE.atk[this.atk]; const t = this.atkTotal - this.swingT;
+    if (t < d.windup || t > d.windup + d.active) return null;
+    const x1 = p.x + this.facing * d.reach;
+    return { x0: Math.min(p.x, x1), x1: Math.max(p.x, x1), y0: p.y - d.h, y1: p.y + d.h };
   }
-  swingProgress() { if (this.swingT <= 0) return -1; const total = TUNE.swingWindup + TUNE.swingActive + TUNE.swingRecover; return (total - this.swingT) / total; }
+  swingProgress() { if (this.swingT <= 0 || this.plunging) return this.plunging ? 0.5 : -1; return (this.atkTotal - this.swingT) / this.atkTotal; }
+  /** Attack currently telegraphing (windup) — used for the charge glow on the blade. */
+  get winding() { if (!this.atk || this.swingT <= 0 || this.plunging) return false; return this.atkTotal - this.swingT < TUNE.atk[this.atk].windup; }
 }
-

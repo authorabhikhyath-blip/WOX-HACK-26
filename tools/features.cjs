@@ -5,7 +5,7 @@ let pw; try { pw = require('playwright'); } catch { pw = require('playwright-cor
   const pg = await b.newPage({ viewport: { width: 1280, height: 720 } }); const errs = []; const out = process.argv[2] || require('os').tmpdir();
   pg.on('pageerror', (e) => errs.push(e.message.slice(0, 300))); pg.on('console', (m) => { if (m.type() === 'error' && !/AudioContext|Failed to load resource/.test(m.text())) errs.push(m.text().slice(0, 300)); });
   let pass = 0, fail = 0; const check = (n, ok, info = '') => { ok ? pass++ : fail++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${n} ${info}`); };
-  await pg.goto('http://localhost:8080'); await pg.evaluate(() => { localStorage.clear(); localStorage.setItem('wox.seenHowTo', '1'); }); await pg.reload(); await pg.waitForTimeout(2500);
+  await pg.goto('http://localhost:8080'); await pg.evaluate(() => { localStorage.clear(); localStorage.setItem('wox.onboarded.v2', '1'); }); await pg.reload(); await pg.waitForTimeout(2500);
   await pg.click('#m-play'); await pg.waitForTimeout(400); await pg.keyboard.press('Space'); await pg.waitForTimeout(2500);
   const G = (f) => pg.evaluate(f);
   // --- echo
@@ -28,7 +28,7 @@ let pw; try { pw = require('playwright'); } catch { pw = require('playwright-cor
   await G(async () => { const s = await import('/src/game/settings.ts'); s.settings.skin = 'chalk'; s.saveSettings(); }); 
   await pg.waitForFunction(() => window.__game.view.skin.loadedId === 'chalk', null, { timeout: 20000 }).catch(() => {});
   check('skin loads from /skins (parts mode)', await G(() => window.__game.view.skin.loadedId === 'chalk' && window.__game.view.skin.mode === 'parts'));
-  await pg.keyboard.press('F3'); await pg.waitForFunction(() => window.__game.view.skin.loadedId !== 'chalk' && window.__game.view.skin.loadedId !== 'procedural', null, { timeout: 20000 }).catch(() => {}); check('F3 cycles to the next style', await G(() => !['chalk', 'procedural'].includes(window.__game.view.skin.loadedId)), await G(() => window.__game.view.skin.loadedId));
+  await pg.keyboard.press('F3'); await pg.waitForFunction(() => window.__game.view.skin.loadedId !== 'chalk' && window.__game.view.skin.loadedId !== 'procedural' && window.__game.view.skin.loadedId !== 'hero-sheet', null, { timeout: 20000 }).catch(() => {}); check('F3 cycles to the next style', await G(() => !['chalk', 'procedural', 'hero-sheet'].includes(window.__game.view.skin.loadedId)), await G(() => window.__game.view.skin.loadedId));
   await G(async () => { const s = await import('/src/game/settings.ts'); s.settings.skin = 'procedural'; s.saveSettings(); }); await pg.waitForTimeout(800);
   check('filters active (post FX on)', await G(() => window.__game.view.mid.filters != null));
   console.log(`\n${pass} passed, ${fail} failed`, 'ERRS', JSON.stringify(errs.slice(0, 4))); await b.close(); process.exit(fail ? 1 : 0);

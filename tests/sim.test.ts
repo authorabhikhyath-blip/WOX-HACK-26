@@ -27,6 +27,17 @@ function runTo(x: number, max = 9000) {
     press({ grabHeld: dashNow && i % 3 !== 0, x: wait || down ? 0 : 1, jumpHeld: jump || (!b.onGround && jh && b.vy < 0 && b.airT < 0.45), attackPressed: atk && i % 12 === 0, down });
   }
 }
+
+// ---- Puzzle 3 solver: stay on the safe lane; cross a lane boundary when the next cell is safe (or about to be)
+function hourglass() {
+  const d = L.def.hourglass; if (!d) return; runTo(d.x0 - 1.0); const x1 = d.x0 + d.cells * d.w;
+  for (let k = 0; k < 6000 && L.boy.pos.x < x1 + 0.6 && !L.boy.dead; k++) {
+    const b = L.boy, px = b.pos.x, H = L.hg; const i = Math.floor((px - d.x0) / d.w), n = i + 1; const tl = d.period - H.t; const nLethal = n < d.cells && n % 2 === H.phase;
+    const edge = i < 0 || px > d.x0 + (i + 1) * d.w - 1.0; const go = !edge || n >= d.cells || (!nLethal && tl > 1.3) || (nLethal && tl < 0.5);
+    const up = edge && go && n % 2 === 1 && n < d.cells;
+    press({ x: go ? 1 : 0, jumpHeld: (up && b.onGround) || (!b.onGround && jh && b.vy < 0 && b.airT < 0.45) });
+  }
+}
 function idle(n: number) { for (let i = 0; i < n; i++) press({ x: 0 }); }
 
 // 1. Zone 1: blade, shards over the pit, stalkers
@@ -45,7 +56,7 @@ for (let i = 0; i < 160 && L.bridge.state === 'idle'; i++) press({ x: 0, interac
 log('bridge ' + L.bridge.state);
 runTo(197); log('crossed the bridge');
 // 5. Zone 3: Sera, boss
-runTo(236); log('boss intro? ' + L.boss.intro); L.startBoss(); L.allies.vane = true;
+hourglass(); log('hourglass crossed, hp ' + L.boy.hp.toFixed(0)); runTo(236); log('boss intro? ' + L.boss.intro); L.startBoss(); L.allies.vane = true;
 for (let i = 0; i < 4000 && !L.boss.arbiter && !L.boy.dead; i++) { const w = L.waves.find((q) => q.x > L.boy.pos.x && q.x - L.boy.pos.x < 3.4); const x = L.boy.pos.x; const st2 = L.stalkers.find((q) => q.state !== 'dying' && Math.abs(q.body.getPosition().x - x) < 2.0 && Math.abs(q.body.getPosition().y - L.boy.pos.y) < 1.5); press({ x: x < 257.2 ? 1 : 0, jumpHeld: !!w && L.boy.onGround, attackPressed: (x > 256 || !!st2) && i % 9 === 0 }); if (L.boy.dead) break; }
 log(`boss: seal left=${L.boss.seal} arbiter=${L.boss.arbiter} shield=${L.boss.shield.toFixed(1)}`);
 console.log('deaths:', deaths, cp.join(' '));

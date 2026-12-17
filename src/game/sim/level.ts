@@ -8,7 +8,7 @@ export interface Snapshot { lantern: number; killed: string[]; hasBlade: boolean
 export const freshSnapshot = (): Snapshot => ({ lantern: 0, killed: [], hasBlade: false, maxHp: 100 });
 
 export interface Stalker {
-  id: string; body: planck.Body; home: number; range: number; hp: number; state: 'patrol' | 'alert' | 'chase' | 'windup' | 'lunge' | 'stagger' | 'dying';
+  id: string; body: planck.Body; home: number; range: number; hp: number; maxHp: number; state: 'patrol' | 'alert' | 'chase' | 'windup' | 'lunge' | 'stagger' | 'dying';
   t: number; dir: 1 | -1; stun: number; lungeCd: number; phase: number; hitFlash: number; fade: number;
 }
 export interface Shard { id: string; body: planck.Body | null; x: number; y: number; w: number; group: 'main' | 'alt'; state: 'solid' | 'crumbling' | 'gone'; t: number; fall: number }
@@ -24,6 +24,7 @@ export class Level {
   gateBody: planck.Body | null = null; gateOpen = 0; gateOpening = false; maskCorrect: number; bladePicked = false;
   bridge = { state: 'idle' as BridgeState, t: 0, frac: 0, hold: 0, body: null as planck.Body | null };
   marrow = { trust: 20, holding: false, failed: false, rubbleT: 0 };
+  hg = { phase: 1, t: 0, warn: false, on: false };
   allies = { vane: false, marrow: false, sera: false };
   boss = { active: false, started: false, intro: false, shield: 8, shieldMax: 8, seal: 3, waveT: 2.5, done: false, arbiter: false, flash: 0 };
   windActive = false; windT = 0; ended = false; needsRespawn = false; deadTimer = 0; pendingBreak: Shard[] = []; deathCause = ''; checkpointSnap: Snapshot;
@@ -36,6 +37,7 @@ export class Level {
     const w = this.world;
     for (const c of def.ground) { const b = w.createBody({ type: 'static' }); b.createFixture({ shape: new planck.Chain(c.pts.map((p) => new Vec2(p[0], p[1])), false), friction: 0.8, filterCategoryBits: CAT.WORLD, filterMaskBits: 0xffff, userData: { kind: 'ground' } }); }
     for (const k of def.blocks) { const gy = this.groundYAt(def, k.x); const b = w.createBody({ type: 'static', position: new Vec2(k.x, gy - k.h / 2) }); b.createFixture({ shape: new planck.Box(k.w / 2, k.h / 2), friction: 0.4, filterCategoryBits: CAT.WORLD, filterMaskBits: 0xffff, userData: { kind: 'block' } }); }
+    if (def.hourglass) { const h = def.hourglass; for (let i = 1; i < h.cells; i += 2) { const gx = h.x0 + (i + 0.5) * h.w; const gy2 = this.groundYAt(def, gx); const bb = w.createBody({ type: 'static', position: new Vec2(gx, gy2 - h.raise / 2) }); bb.createFixture({ shape: new planck.Box(h.w / 2, h.raise / 2), friction: 0.4, filterCategoryBits: CAT.WORLD, filterMaskBits: 0xffff, userData: { kind: 'ground' } }); } }
     for (const s of def.shards) { if (s.group === 'alt' && !this.flags.marrowFail) { this.shards.push({ ...s, body: null, state: 'gone', t: 0, fall: 0 }); continue; } this.shards.push({ ...s, body: this.makeShard(s.x, s.y, s.w), state: 'solid', t: 0, fall: 0 }); }
     for (const b of def.bells) this.bells.push({ ...b, ang: 0, px: b.x, py: b.y + b.len, lastSign: 0 });
     for (const s of def.stalkers) if (!this.killed.has(s.id)) this.stalkers.push(this.makeStalker(s.id, s.x, s.range));
@@ -46,7 +48,7 @@ export class Level {
     this.bridge.state = this.flags.bridgeOpen ? 'open' : this.flags.marrowFail ? 'collapsed' : 'idle'; if (this.bridge.state === 'open') { this.bridge.frac = 1; this.makeBridgeBody(); }
     this.marrow.failed = !!this.flags.marrowFail;
     const lx = def.lanterns[snap.lantern].x; const sp = snap.lantern === 0 ? def.spawn : [lx + 1.2, def.ground[0].pts[0][1] - 0.7];
-    this.boy = new Boy(w, sp[0], sp[1]); this.boy.dmgScale = 1 - 0.12 * assist; this.boy.hasBlade = snap.hasBlade || !!this.flags.hasBlade; this.boy.maxHp = snap.maxHp; this.boy.hp = snap.maxHp;
+    this.boy = new Boy(w, sp[0], sp[1]); this.boy.dmgScale = 1 - 0.12 * assist; this.boy.assistRegen = 1 + 0.2 * assist; this.boy.hasBlade = snap.hasBlade || !!this.flags.hasBlade; this.boy.maxHp = snap.maxHp; this.boy.hp = snap.maxHp;
     this.wallX = snap.lantern === 0 ? def.wall.startX : Math.max(def.wall.startX, lx - 26);
     this.boss.seal = typeof flags.sealLeft === 'number' ? flags.sealLeft : 3; this.boss.started = !!this.flags.bossStarted; this.boss.active = false;
     w.on('begin-contact', (c) => this.contact(c, true)); w.on('end-contact', (c) => this.contact(c, false));
@@ -63,7 +65,7 @@ export class Level {
   private makeStalker(id: string, x: number, range: number): Stalker {
     const b = this.world.createBody({ type: 'dynamic', position: new Vec2(x, this.groundY(x) - 0.65), fixedRotation: true });
     b.createFixture({ shape: new planck.Box(0.22, 0.62), density: 60, friction: 0.2, filterCategoryBits: CAT.ENEMY, filterMaskBits: CAT.WORLD, userData: { kind: 'stalker' } });
-    return { id, body: b, home: x, range, hp: 2, state: 'patrol', t: 0, dir: -1, stun: 0, lungeCd: 0, phase: 0, hitFlash: 0, fade: 1 };
+    return { id, body: b, home: x, range, hp: 3, maxHp: 3, state: 'patrol', t: 0, dir: -1, stun: 0, lungeCd: 0, phase: 0, hitFlash: 0, fade: 1 };
   }
   private contact(c: planck.Contact, begin: boolean) {
     const fa = c.getFixtureA(), fb = c.getFixtureB(); const ua = fa.getUserData() as any, ub = fb.getUserData() as any;
@@ -105,7 +107,7 @@ export class Level {
   step(a: Actions) {
     const b = this.boy; this.time += DT;
     if (!b.dead) b.step(a);
-    this.stepWall(a); this.stepGate(); this.stepShards(); this.stepBells(); this.stepWind(a); this.stepBridge(a); this.stepRubble(); this.stepBoss(); this.stepPickups();
+    this.stepWall(a); this.stepGate(); this.stepShards(); this.stepBells(); this.stepWind(a); this.stepBridge(a); this.stepRubble(); this.stepHourglass(); this.stepBoss(); this.stepPickups();
     for (const s of this.stalkers) this.stepStalker(s);
     this.world.step(DT, 8, 3);
     for (const s of this.pendingBreak.splice(0)) { if (s.body) { this.world.destroyBody(s.body); s.body = null; } }
@@ -194,6 +196,17 @@ export class Level {
   }
   snapshot(): Snapshot { return this.checkpointSnap; }
 
+  // ------------------------------------------------------------------ Puzzle 3: the Inverted Hourglass
+  /** Cells alternate ground / raised. One parity of cells is lethal; the lethal parity flips every `period` seconds (the next lane flickers during the last `tele` seconds). Stand on the safe lane. */
+  stepHourglass() {
+    const d = this.def.hourglass; const b = this.boy; if (!d || b.dead) return; const H = this.hg; const x1 = d.x0 + d.cells * d.w;
+    H.on = b.pos.x > d.x0 - 2 && b.pos.x < x1 + 1; if (!H.on) { if (b.pos.x < d.x0 - 2) { H.phase = 1; H.t = 0; H.warn = false; } return; }
+    H.t += DT; H.warn = H.t > d.period - d.tele; if (H.t >= d.period) { H.t = 0; H.phase ^= 1; H.warn = false; this.events.push({ t: 'hgFlip', lethal: H.phase }); }
+    const i = Math.floor((b.pos.x - d.x0) / d.w); if (i < 0 || i >= d.cells || !b.onGround) return;
+    const surf = this.groundYAt(this.def, b.pos.x) - (i % 2 ? d.raise : 0);
+    if (i % 2 === H.phase && Math.abs(b.pos.y + TUNE.boyH / 2 - surf) < 0.35) b.damage(30, d.x0 + (i + 0.5) * d.w, false, 'spikes');
+  }
+
   // ------------------------------------------------------------------ Hollowed Stalkers
   private stepStalker(c: Stalker) {
     const b = this.boy; const p = c.body.getPosition(); const v = c.body.getLinearVelocity(); const bp = b.pos; c.t += DT; if (c.hitFlash > 0) c.hitFlash -= DT; if (c.lungeCd > 0) c.lungeCd -= DT;
@@ -218,10 +231,10 @@ export class Level {
       const ox = Math.abs(bp.x - p.x) < 0.22 + 0.22 + 0.2, oy = Math.abs(bp.y - p.y) < 0.64 + 0.62 - 0.1;
       if (ox && oy && c.state !== 'windup') { const parry = b.swingBox() !== null; if (!parry && b.damage(TUNE.dmg.stalker, p.x, false, 'stalker')) { c.state = 'stagger'; c.t = 0; } }
     }
-    const sb = b.swingBox(); if (sb && !b.swingHit.has(c) && p.x + 0.3 > sb.x0 && p.x - 0.3 < sb.x1 && p.y + 0.62 > sb.y0 && p.y - 0.62 < sb.y1) { b.swingHit.add(c); this.hurt(c, 1, bp.x); }
+    const sb = b.swingBox(); if (sb && !b.swingHit.has(c) && p.x + 0.3 > sb.x0 && p.x - 0.3 < sb.x1 && p.y + 0.62 > sb.y0 && p.y - 0.62 < sb.y1) { b.swingHit.add(c); this.hurt(c, b.swingDmg, bp.x, b.swingKb, b.atk === 'heavy' || b.atk === 'plunge' || b.slamT > 0); }
   }
-  hurt(c: Stalker, dmg: number, fromX: number) {
-    this.events.push({ t: 'hit', who: 'stalker', x: c.body.getPosition().x, y: c.body.getPosition().y }); c.hitFlash = 0.15; const dir = c.body.getPosition().x < fromX ? -1 : 1; c.body.setLinearVelocity(new Vec2(dir * 6, -3)); c.state = 'stagger'; c.t = 0; c.hp -= dmg;
+  hurt(c: Stalker, dmg: number, fromX: number, kb = 6, crit = false) {
+    this.events.push({ t: 'hit', who: 'stalker', x: c.body.getPosition().x, y: c.body.getPosition().y, amount: dmg, crit }); c.hitFlash = 0.15; const dir = c.body.getPosition().x < fromX ? -1 : 1; c.body.setLinearVelocity(new Vec2(dir * kb, -3)); c.state = 'stagger'; c.t = 0; c.hp -= dmg;
     if (c.hp <= 0) { c.state = 'dying'; this.killed.add(c.id); this.events.push({ t: 'kill', who: 'stalker', x: c.body.getPosition().x, y: c.body.getPosition().y }); }
   }
 

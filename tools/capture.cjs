@@ -67,7 +67,7 @@ const URL = process.env.GAME_URL || 'http://localhost:8080';
   for (let i = 0; i < 5; i++) { await pg.keyboard.press('KeyJ'); await wait(500); } await pg.waitForSelector('#dlg.show', { timeout: 8000 }); await wait(2500); await shot('the_arbiter_asks_why_do_you_refuse_to_be_erased');
   await say('Because I promised her with this ribbon, and because of the ones who helped me carry it.'); await pg.waitForSelector('#end-title', { state: 'visible', timeout: 15000 }); await wait(1500); await shot('ending_chosen_by_your_run');
   // death, pause, settings
-  await pg.reload(); await wait(2500); await pg.evaluate(() => localStorage.setItem('wox.seenHowTo', '1')); await pg.click('#m-play'); await wait(400); await pg.keyboard.press('Space'); await wait(1500);
+  await pg.reload(); await wait(2500); await pg.evaluate(() => localStorage.setItem('wox.onboarded.v2', '1')); await pg.click('#m-play'); await wait(400); await pg.keyboard.press('Space'); await wait(1500);
   await pg.evaluate(() => { const g = window.__game; g.level.wallX = g.level.boy.pos.x - 0.2; }); await wait(700); await shot('the_static_takes_you_death'); await wait(3400); await shot('respawn_at_the_lantern');
   await pg.keyboard.press('Escape'); await wait(500); await shot('pause_menu'); await pg.click('#p-set'); await wait(500); await shot('settings_resolution_audio_devices_brain');
   console.log('ERRS', JSON.stringify(errs.slice(0, 5))); await browser.close();

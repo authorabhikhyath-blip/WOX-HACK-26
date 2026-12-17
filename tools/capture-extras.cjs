@@ -8,7 +8,7 @@ const SHOTS = path.resolve(__dirname, '..', 'docs', 'screenshots'); fs.mkdirSync
   let n = 30; const shot = async (name, clip) => { n++; const f = `${n}_${name}.jpg`; await pg.screenshot({ path: path.join(SHOTS, f), type: 'jpeg', quality: 88, ...(clip ? { clip } : {}) }); console.log('shot', f); };
   const G = (f, a) => pg.evaluate(f, a); const wait = (ms) => pg.waitForTimeout(ms);
   const tp = (x, y = 7.3) => G(([x, y]) => { const g = window.__game; g.level.boy.body.setPosition({ x, y }); g.level.boy.body.setLinearVelocity({ x: 0, y: 0 }); g.level.wallX = x - 44; g.cam.x = x; }, [x, y]);
-  await pg.goto('http://localhost:8080'); await G(() => { localStorage.clear(); localStorage.setItem('wox.seenHowTo', '1'); }); await pg.reload(); await wait(2500);
+  await pg.goto('http://localhost:8080'); await G(() => { localStorage.clear(); localStorage.setItem('wox.onboarded.v2', '1'); }); await pg.reload(); await wait(2500);
   await pg.click('#m-play'); await wait(400); await pg.keyboard.press('Space'); await wait(3000);
   await tp(6.2, 7.0); await wait(2500); await shot('echo_found_memory_fragment');
   await tp(47); await wait(1500); await pg.keyboard.press('Tab'); await wait(900); await shot('echoes_and_memories_journal'); await pg.keyboard.press('Escape'); await wait(500);

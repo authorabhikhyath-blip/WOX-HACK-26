@@ -7,6 +7,7 @@ export interface Actions {
   hop: boolean;              // jump key edge from Space/Z/A only (used to let go of ropes)
   interactHeld: boolean; grabHeld: boolean; throwPressed: boolean; aimStick: { x: number; y: number } | null;
   jumpHeld: boolean; jumpPressed: boolean; jumpReleased: boolean;
+  sprintHeld?: boolean; heavyPressed?: boolean;
   attackPressed: boolean; interactPressed: boolean; commandPressed: boolean;
   pausePressed: boolean; inspectorPressed: boolean; helpPressed: boolean; journalPressed: boolean;
   aim: { x: number; y: number } | null; // mouse position in canvas pixels (null on pad)
@@ -15,7 +16,7 @@ export interface Actions {
 const KEYS = {
   left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], down: ['KeyS', 'ArrowDown'],
   up: ['KeyW', 'ArrowUp'], hop: ['Space', 'KeyZ'], grab: ['ShiftLeft', 'ShiftRight', 'KeyF'], throw: ['KeyK', 'KeyT'],
-  attack: ['KeyJ', 'KeyX'], interact: ['KeyE', 'Enter'], command: ['KeyQ'], pause: ['Escape', 'KeyP'], inspector: ['F2', 'Backquote'], help: ['KeyH'], journal: ['Tab'],
+  attack: ['KeyJ', 'KeyX'], heavy: ['KeyL', 'KeyC'], sprint: ['ControlLeft', 'ControlRight', 'KeyV'], interact: ['KeyE', 'Enter'], command: ['KeyQ'], pause: ['Escape', 'KeyP'], inspector: ['F2', 'Backquote'], help: ['KeyH'], journal: ['Tab'],
 };
 // Standard gamepad mapping: 0=A 1=B 2=X 3=Y 4=LB 5=RB 9=Start 8=Back
 const DEADZONE = 0.22;
@@ -69,8 +70,8 @@ export class Controls {
     let down = kd(KEYS.down);
     let hopHeld = kd(KEYS.hop); let up = kd(KEYS.up);
     let jumpHeld = hopHeld || up;
-    let grab = kd(KEYS.grab); let thr = kp(KEYS.throw) || this.mouse.rclick; let aimStick: { x: number; y: number } | null = null;
-    let attack = kp(KEYS.attack) || this.mouse.click;
+    let grab = kd(KEYS.grab); let thr = kp(KEYS.throw); let aimStick: { x: number; y: number } | null = null;
+    let attack = kp(KEYS.attack) || this.mouse.click; let heavy = kp(KEYS.heavy) || this.mouse.rclick; let sprint = kd(KEYS.sprint);
     let interact = kp(KEYS.interact); let interactHeld = kd(KEYS.interact);
     let command = kp(KEYS.command);
     let pause = kp(KEYS.pause);
@@ -87,7 +88,7 @@ export class Controls {
       const padX = dx !== 0 ? dx : ax;
       const padJump = b[0]; hopHeld = hopHeld || padJump; up = up || b[12] || (gp.axes[1] ?? 0) < -0.6;
       const padDown = b[13] || (gp.axes[1] ?? 0) > 0.6;
-      grab = grab || b[1] || (gp.buttons[6]?.value ?? 0) > 0.4; thr = thr || edge(5) || ((gp.buttons[7]?.value ?? 0) > 0.6 && !this.prevPad[7]);
+      grab = grab || b[1] || (gp.buttons[6]?.value ?? 0) > 0.4; heavy = heavy || edge(5); sprint = sprint || (gp.buttons[7]?.value ?? 0) > 0.5 || b[10];
       const rx = gp.axes[2] ?? 0, ry = gp.axes[3] ?? 0; if (Math.hypot(rx, ry) > 0.35) aimStick = { x: rx, y: ry };
       if (padX !== 0 || padJump || b.some((v, i) => v && !this.prevPad[i])) this.device = 'pad';
       if (padX !== 0) x = padX;
@@ -99,22 +100,22 @@ export class Controls {
     const a: Actions = {
       x, down, up, jumpHeld, hop: hopHeld && !this.prevHop, interactHeld, grabHeld: grab, throwPressed: thr, aimStick,
       jumpPressed: jumpHeld && !this.prevJump, jumpReleased: !jumpHeld && this.prevJump,
-      attackPressed: attack, interactPressed: interact, commandPressed: command,
+      sprintHeld: sprint, heavyPressed: heavy, attackPressed: attack, interactPressed: interact, commandPressed: command,
       pausePressed: pause, inspectorPressed: insp, helpPressed: help, journalPressed: journal,
       aim: this.mouse.active && this.device === 'kb' ? { x: this.mouse.x, y: this.mouse.y } : null,
     };
     this.prevJump = jumpHeld; this.prevHop = hopHeld;
     this.pressed.clear(); this.mouse.click = false; this.mouse.rclick = false;
-    if (!this.enabled) { a.x = 0; a.jumpHeld = false; a.jumpPressed = false; a.hop = false; a.interactHeld = false; a.grabHeld = false; a.attackPressed = false; a.interactPressed = false; a.commandPressed = false; a.throwPressed = false; }
+    if (!this.enabled) { a.x = 0; a.jumpHeld = false; a.jumpPressed = false; a.hop = false; a.interactHeld = false; a.grabHeld = false; a.attackPressed = false; a.heavyPressed = false; a.sprintHeld = false; a.interactPressed = false; a.commandPressed = false; a.throwPressed = false; }
     return a;
   }
 
   /** Button label for a prompt, matching the device the player last used. */
-  glyph(action: 'interact' | 'attack' | 'jump' | 'command' | 'talk' | 'grab' | 'throw' | 'dash' | 'crouch'): string {
+  glyph(action: 'interact' | 'attack' | 'heavy' | 'sprint' | 'jump' | 'command' | 'talk' | 'grab' | 'throw' | 'dash' | 'crouch'): string {
     if (this.device === 'pad') {
       const ps = this.padKind === 'ps';
-      return { interact: ps ? '△' : 'Y', talk: ps ? '△' : 'Y', attack: ps ? '□' : 'X', jump: ps ? '✕' : 'A', command: 'LB', grab: ps ? '○' : 'B', throw: 'RB', dash: ps ? '○' : 'B', crouch: 'Stick ↓' }[action];
+      return { interact: ps ? '△' : 'Y', talk: ps ? '△' : 'Y', attack: ps ? '□' : 'X', heavy: 'RB', sprint: 'RT', jump: ps ? '✕' : 'A', command: 'LB', grab: ps ? '○' : 'B', throw: 'RB', dash: ps ? '○' : 'B', crouch: 'Stick ↓' }[action];
     }
-    return { interact: 'E', talk: 'E', attack: 'J / Click', jump: 'Space', command: 'Q', grab: 'Shift', throw: 'K / R-Click', dash: 'Shift', crouch: 'S' }[action];
+    return { interact: 'E', talk: 'E', attack: 'J / Click', heavy: 'L / R-Click', sprint: 'Ctrl', jump: 'Space', command: 'Q', grab: 'Shift', throw: 'K / R-Click', dash: 'Shift', crouch: 'S' }[action];
   }
 }

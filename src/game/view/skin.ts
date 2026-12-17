@@ -23,14 +23,16 @@ export class Skin {
   static async list(): Promise<SkinInfo[]> {
     try { const r = await fetch('/skins/index.json', { cache: 'no-store' }); if (!r.ok) return []; return await r.json(); } catch { return []; }
   }
+  private seq = 0;
   async select(id: string): Promise<boolean> {
+    const my = ++this.seq;   // a newer selection wins: stale loads must not overwrite it
     this.root.removeChildren(); this.pool = []; this.used = 0; this.frameSprite = null; this.npcSprites.clear(); this.m = null; this.tex.clear(); this.loadedId = 'procedural';
     if (!id || id === 'procedural') return true;
     try {
-      const m: SkinManifest = await (await fetch(`/skins/${id}/skin.json`, { cache: 'no-store' })).json(); if (m.mode === 'procedural') { this.m = m; this.loadedId = id; return true; }
+      const m: SkinManifest = await (await fetch(`/skins/${id}/skin.json`, { cache: 'no-store' })).json(); if (my !== this.seq) return true; if (m.mode === 'procedural') { this.m = m; this.loadedId = id; return true; }
       const files = new Set<string>(); Object.values(m.parts ?? {}).forEach((p) => p && files.add(p.img)); Object.values(m.frames?.states ?? {}).forEach((a) => a.forEach((f) => files.add(f))); Object.values(m.npcs ?? {}).forEach((n) => files.add(n.img));
-      await Promise.all([...files].map(async (f) => { this.tex.set(f, await Assets.load<Texture>(`/skins/${id}/${f}`)); }));
-      this.m = m; this.loadedId = id; return true;
+      const loaded = await Promise.all([...files].map(async (f) => [f, await Assets.load<Texture>(`/skins/${id}/${f}`)] as const)); if (my !== this.seq) return true;
+      loaded.forEach(([f, tx]) => this.tex.set(f, tx)); this.m = m; this.loadedId = id; return true;
     } catch (e) { console.warn('[skin] failed to load', id, e); this.m = null; return false; }
   }
 
@@ -44,7 +46,7 @@ export class Skin {
   }
 
   /** Update the hero sprites from the skeleton (parts mode) or pick a frame (frames mode). Returns false if this skin does not draw the hero. */
-  drawHero(skel: Skel, o: { facing: 1 | -1; state: string; t: number; speed: number }): boolean {
+  drawHero(skel: Skel, o: { facing: 1 | -1; state: string; t: number; speed: number; armed?: boolean; progress?: number }): boolean {
     this.used = 0; this.pool.forEach((s) => (s.visible = false)); if (this.frameSprite) this.frameSprite.visible = false; const m = this.m; if (!m) return false; const f = o.facing;
     if (m.mode === 'parts' && m.parts) {
       const P = m.parts; this.root.sortableChildren = true; const lg = skel.legs, ar = skel.arms;
@@ -56,8 +58,10 @@ export class Skin {
       return true;
     }
     if (m.mode === 'frames' && m.frames) {
-      const F = m.frames; const key = F.states[o.state] ? o.state : 'idle'; const list = F.states[key] ?? F.states.idle ?? []; if (!list.length) return false;
-      const idx = Math.floor(o.t * F.fps) % list.length; const tex = this.tex.get(list[idx]); if (!tex) return false;
+      const F = m.frames; const FB: Record<string, string> = { heavy: 'slash', sprintSlash: 'slash', plunge: 'fall', sprint: 'run', slash: 'idle', fall: 'jump' };
+      const key = [o.armed ? o.state + '_armed' : '', o.state, FB[o.state] ?? '', o.armed ? 'idle_armed' : '', 'idle'].find((k) => k && F.states[k]?.length) ?? 'idle'; const list = F.states[key] ?? []; if (!list.length) return false;
+      const attack = ['slash', 'heavy', 'sprintSlash', 'plunge'].includes(o.state) && (o.progress ?? -1) >= 0;   // attacks are driven by the swing timeline, not a free-running clock
+      const idx = attack ? Math.min(list.length - 1, Math.floor((o.progress as number) * list.length)) : Math.floor(o.t * F.fps * (o.state === 'sprint' ? 1.15 : 1)) % list.length; const tex = this.tex.get(list[idx]); if (!tex) return false;
       let s = this.frameSprite; if (!s) { s = new Sprite(); this.frameSprite = s; this.root.addChild(s); }
       const an = F.anchor ?? [0.5, 1]; s.visible = true; s.texture = tex; s.anchor.set(an[0], an[1]); const h = F.height; s.height = h; s.width = h * (tex.width / tex.height) * f; s.position.set(0, 0); s.zIndex = 5; return true;
     }

@@ -1,4 +1,4 @@
-import { Application, Container, Graphics, Sprite, TilingSprite, NoiseFilter, ColorMatrixFilter } from 'pixi.js';
+import { Application, Container, Graphics, Sprite, TilingSprite, NoiseFilter, ColorMatrixFilter, Text, Texture } from 'pixi.js';
 import { buildBackdrop, Backdrop, makeGlow, makeVignette, makeBeam, rng } from './art';
 import { drawFigure, drawEyes, NullG, type Skel } from './rig';
 import { Skin } from './skin';
@@ -23,11 +23,13 @@ export class WorldView {
   sky!: Sprite; far!: TilingSprite; mid!: TilingSprite; fogA!: TilingSprite; fogB!: TilingSprite; fg!: TilingSprite; hang!: TilingSprite; vignette!: Sprite;
   glow = makeGlow(); beamTex = makeBeam(); glows: Sprite[] = []; backdrop?: Backdrop; W = 0; H = 0; S = 1; t = 0; noise = new NoiseFilter({ noise: 0.25, seed: 1 }); grey = new ColorMatrixFilter();
   wallG = new Graphics(); god = new GodrayFilter({ angle: 28, gain: 0.38, lacunarity: 2.5, alpha: 0.26, parallel: true }); glitch = new GlitchFilter({ slices: 14, offset: 22, direction: 0, fillMode: 2, average: false }); shock = new ShockwaveFilter({ speed: 520, amplitude: 26, wavelength: 170, brightness: 1.15, radius: -1 }); zoomBlur = new ZoomBlurFilter({ strength: 0.12, innerRadius: 70, radius: -1 }); shockT = -1; zoomT = 0; glitchT = 0; curS = 1; zoomOn = false;
-  skin = new Skin(); accent = 0xffffff; lightLevel = 1; fx = new Fx(); heroG = new Graphics(); squash = new Spring(0, 220, 14); speedS = new Spring(0, 90, 15); leanS = new Spring(0, 80, 12); crouchS = new Spring(0, 70, 13); slash = { t: 99, facing: 1 as 1 | -1, x: 0, y: 0 }; trail: { x: number; y: number; f: 1 | -1; t: number }[] = []; wakeT = 0;
+  flashSpr!: Sprite; flashT = 14; flashV = 0; thunder?: () => void;
+  nums = new Container(); numList: { t: Text; x: number; y: number; vy: number; life: number; max: number; big: boolean }[] = []; debugBoxes = false;
+  skin = new Skin(); accent = 0xffffff; lightLevel = 1; fx = new Fx(); heroG = new Graphics(); squash = new Spring(0, 220, 14); speedS = new Spring(0, 90, 15); leanS = new Spring(0, 80, 12); crouchS = new Spring(0, 70, 13); slash = { t: 99, facing: 1 as 1 | -1, x: 0, y: 0, kind: 'light' }; trail: { x: number; y: number; f: 1 | -1; t: number }[] = []; wakeT = 0;
 
   constructor(public app: Application, public def: LevelDef) {
     this.root.addChild(this.world);
-    this.world.addChild(this.stat, this.dyn, this.heroG, this.skin.root, this.wallG, this.glowLayer);
+    this.world.addChild(this.stat, this.dyn, this.heroG, this.skin.root, this.wallG, this.glowLayer, this.nums);
     this.grey.matrix = [0.299, 0.587, 0.114, 0, 0, 0.299, 0.587, 0.114, 0, 0, 0.299, 0.587, 0.114, 0, 0, 0, 0, 0, 1, 0];
     this.buildStatic();
   }
@@ -42,7 +44,8 @@ export class WorldView {
     this.fogA.alpha = 0.55; this.fogB.alpha = 0.7; this.fg = new TilingSprite({ texture: b.fg, width: W, height: H }); this.hang = new TilingSprite({ texture: b.hang, width: W, height: H });
     this.hang.alpha = 0.95; this.vignette = new Sprite(makeVignette(W, H)); this.vignette.width = W; this.vignette.height = H;
     this.beams.removeChildren(); for (let i = 0; i < 6; i++) { const s = new Sprite(this.beamTex); s.anchor.set(0.5, 0); s.blendMode = 'add'; s.alpha = 0.1; s.height = H * 1.25; s.width = W * (0.05 + (i % 3) * 0.03); s.skew.x = -0.35; this.beams.addChild(s); }
-    st.addChild(this.sky, this.far, this.mid, this.fogA, this.root, this.fogB, this.fg, this.hang, this.beams, this.vignette);
+    this.flashSpr = new Sprite(Texture.WHITE); this.flashSpr.width = W; this.flashSpr.height = H; this.flashSpr.alpha = 0; this.flashSpr.blendMode = 'add';
+    st.addChild(this.sky, this.far, this.mid, this.fogA, this.root, this.fogB, this.fg, this.hang, this.beams, this.flashSpr, this.vignette);
     this.applyFilters();
   }
   applyFilters() {
@@ -97,21 +100,34 @@ export class WorldView {
       case 'jump': this.fx.dust(gx, gy, 4, -b.facing * 0.4, 0.8); this.squash.kick(-3.2); break;
       case 'step': this.fx.dust(gx - b.facing * 0.15, gy, 1, -b.facing * 0.3, 0.5); break;
       case 'dash': this.zoomT = 0.2; this.fx.streak(gx, gy - 0.1, b.facing); this.fx.dust(gx, gy, 5, -b.facing, 1.2); this.squash.kick(-4); break;
-      case 'hit': if (e.x !== undefined) this.fx.sparks(e.x, e.y ?? gy - 0.6, b.facing, 10); break;
+      case 'hit': if (e.x !== undefined) { this.fx.sparks(e.x, e.y ?? gy - 0.6, b.facing, e.crit ? 16 : 10); if (e.amount) this.popNumber(e.x, (e.y ?? gy - 0.6) - 0.95, String(e.amount), { crit: e.crit }); } break;
+      case 'slam': this.fx.ring(e.x, e.y - 0.1, 3.2); this.fx.ring(e.x, e.y - 0.1, 1.8); this.fx.dust(e.x, e.y, 16, 0, 2.2); this.squash.kick(7); break;
+      case 'hgFlip': this.fx.ring(L.def.hourglass ? L.def.hourglass.x0 + 9.6 : 0, gy - 5, 4); break;
       case 'kill': if (e.x !== undefined) { this.fx.sparks(e.x, e.y ?? gy - 0.6, b.facing, 14); this.fx.ash(e.x, (e.y ?? gy) + 0.3, 14); } break;
       case 'die': this.fx.ash(b.pos.x, b.pos.y + 0.2, 34); this.fx.ring(b.pos.x, b.pos.y - 0.4, 2.6); break;
-      case 'hurt': this.squash.kick(5); this.fx.sparks(b.pos.x, b.pos.y - 0.3, -b.facing, 6); break;
+      case 'hurt': if (e.amount > 0 && e.amount < 100) this.popNumber(b.pos.x, b.pos.y - 1.15, String(Math.round(e.amount * b.dmgScale)), { hero: true }); this.squash.kick(5); this.fx.sparks(b.pos.x, b.pos.y - 0.3, -b.facing, 6); break;
       case 'lantern': { const ln = L.def.lanterns[L.lantern]; this.fx.ring(ln.x, L.def.ground[0].pts[0][1] - 3.2, 5); this.fx.ring(ln.x, L.def.ground[0].pts[0][1] - 3.2, 3); break; }
       case 'sealHit': this.shockT = 0; this.shockAt = { x: L.def.boss.sealX, y: L.def.ground[0].pts[0][1] - 4.5 }; this.fx.ring(L.def.boss.sealX, L.def.ground[0].pts[0][1] - 4.5, 6); this.fx.sparks(L.def.boss.sealX, L.def.ground[0].pts[0][1] - 2, -1, 18); break;
       case 'shatter': this.fx.dust(b.pos.x, gy + 0.2, 12, 0, 1.6); break;
-      case 'swing': this.slash = { t: 0, facing: b.facing, x: 0, y: 0 }; break;
+      case 'swing': this.slash = { t: 0, facing: b.facing, x: 0, y: 0, kind: e.kind ?? 'light' }; if (e.kind === 'sprint') this.fx.streak(gx, gy - 0.1, b.facing); if (e.kind === 'heavy') this.squash.kick(-2); break;
       case 'echo': { const ec = L.echoes.find((q) => q.id === e.id); if (ec) { this.fx.ring(ec.x, ec.y, 3); this.fx.sparks(ec.x, ec.y, 1, 10); } break; }
       case 'pickup': this.fx.ring(b.pos.x, b.pos.y - 0.3, 2.4); break;
       case 'bridge': if (e.state === 'open') this.fx.dust(L.def.bridge.x1, gy, 14, 0, 1.5); break;
       case 'rubble': this.fx.dust(b.pos.x + (Math.random() - 0.5) * 3, gy, 8, 0, 1.4); break;
     }
   }
-  heroState(b: Level['boy']): string { if (b.hurtT > 0) return 'hurt'; if (b.dashT > 0) return 'dash'; if (b.swingProgress() >= 0) return 'slash'; if (b.crouching) return 'crouch'; if (!b.onGround) return b.vy < 0 ? 'jump' : 'fall'; return Math.abs(b.vx) > 0.4 ? 'run' : 'idle'; }
+  /** Floating damage number (world space). Crits are bigger and punchier; damage to the hero is shown too, so the cost of a mistake is legible. */
+  popNumber(x: number, y: number, text: string, opts: { crit?: boolean; hero?: boolean } = {}) {
+    if (this.numList.length > 24) { const o = this.numList.shift()!; o.t.destroy(); }
+    const big = !!opts.crit; const tx = new Text({ text, style: { fontFamily: 'Jost, Segoe UI, Arial', fontWeight: '700', fontSize: 64, fill: opts.hero ? 0xdddddd : 0xffffff, stroke: { color: 0x000000, width: 9 }, letterSpacing: 2 }, resolution: 2 });
+    tx.anchor.set(0.5); tx.scale.set(big ? 0.0105 : 0.0072); tx.position.set(x, y); this.nums.addChild(tx);
+    this.numList.push({ t: tx, x: x + (Math.random() - 0.5) * 0.3, y, vy: big ? -2.1 : -1.5, life: 0, max: big ? 1.0 : 0.8, big });
+  }
+  private updateNumbers(dt: number) {
+    for (const n of this.numList) { n.life += dt; n.y += n.vy * dt; n.vy += 2.4 * dt; const k = n.life / n.max; n.t.position.set(n.x, n.y); n.t.alpha = k < 0.7 ? 1 : Math.max(0, 1 - (k - 0.7) / 0.3); const pop = k < 0.15 ? 1 + (1 - k / 0.15) * 0.5 : 1; n.t.scale.set((n.big ? 0.0105 : 0.0072) * pop); }
+    this.numList = this.numList.filter((n) => { if (n.life >= n.max) { n.t.destroy(); return false; } return true; });
+  }
+  heroState(b: Level['boy']): string { if (b.hurtT > 0) return 'hurt'; if (b.dashT > 0) return 'dash'; if (b.plunging || b.slamT > 0) return 'plunge'; if (b.swingProgress() >= 0) return b.atk === 'heavy' ? 'heavy' : b.atk === 'sprint' ? 'sprintSlash' : 'slash'; if (b.crouching) return 'crouch'; if (!b.onGround) return b.vy < 0 ? 'jump' : 'fall'; if (b.sprinting) return 'sprint'; return Math.abs(b.vx) > 0.4 ? 'run' : 'idle'; }
   async setSkin(id: string) { const ok = await this.skin.select(id); if (!ok && id !== 'procedural') await this.skin.select('procedural'); return ok; }
   shockAt = { x: 0, y: 0 };
   wake() { this.crouchS.x = 1.7; this.crouchS.v = 0; this.leanS.x = -0.5; this.wakeT = this.t + 1.6; }
@@ -136,7 +152,11 @@ export class WorldView {
 
     // --- upward rain (slow motion, the Afterworld)
     const rr = rng(77); g.setStrokeStyle({ width: 0.025, color: 0xffffff, alpha: 0.28 });
-    for (let i = 0; i < 70; i++) { const x = cam.x + (rr() - 0.5) * (VIEW_H * 1.9); const base = rr() * 30; const y = cam.y + 12 - ((t * (3 + rr() * 3) + base) % 26); const l = 0.35 + rr() * 0.5; g.moveTo(x, y).lineTo(x - 0.03, y - l).stroke(); }
+    const rainN = 70 + (cam.x > 200 ? 45 : cam.x > 96 ? 20 : 0) + (hint.wallGap < 12 ? 25 : 0); for (let i = 0; i < rainN; i++) { const x = cam.x + (rr() - 0.5) * (VIEW_H * 1.9); const base = rr() * 30; const y = cam.y + 12 - ((t * (3 + rr() * 3) + base) % 26); const l = 0.35 + rr() * 0.5; g.moveTo(x, y).lineTo(x - 0.03, y - l).stroke(); }
+    // --- fireflies: slow drifting motes of light (more of them where the world is still whole, fewer near the Unmaking)
+    { const nF = Math.round(26 * Math.min(1, hint.wallGap / 30)); for (let i = 0; i < nF; i++) { const fx = cam.x - 18 + ((i * 13.7 + t * (0.5 + (i % 5) * 0.12)) % 36); const fy = gy0 - 0.8 - ((i * 7.3) % 5.5) + Math.sin(t * 0.8 + i) * 0.5; const fa = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * 2.1 + i * 1.9)); g.circle(fx, fy, 0.2).fill({ color: 0xffffff, alpha: fa * 0.07 }); g.circle(fx, fy, 0.04).fill({ color: 0xffffff, alpha: fa }); } }
+    // --- distant lightning: a rare double pulse that flashes the skyline (and rumbles), so the sky is never a static picture
+    this.flashT -= dt; if (this.flashT <= 0 && settings.post) { this.flashV = 1; this.flashT = 16 + Math.random() * 24; this.thunder?.(); } this.flashV = Math.max(0, this.flashV - dt * 1.4); this.flashSpr.alpha = settings.post ? this.flashV * 0.22 * (0.55 + 0.45 * Math.sin(t * 55)) : 0;
     // --- lanterns (checkpoints): floating white lanterns on thin chains
     L.def.lanterns.forEach((ln, i) => { const lx = ln.x, ly = gy0 - 3.2 + Math.sin(t * 0.9 + i) * 0.12; const lit = L.lanternLit[i]; g.moveTo(lx, ly - 12).lineTo(lx, ly - 0.35).stroke({ width: 0.03, color: 0x000000 });
       g.poly([lx - 0.2, ly - 0.3, lx + 0.2, ly - 0.3, lx + 0.26, ly + 0.28, lx - 0.26, ly + 0.28]).fill(0x0a0a0a); g.rect(lx - 0.15, ly - 0.2, 0.3, 0.4).fill({ color: lit ? 0xffffff : 0x555555, alpha: lit ? 0.95 : 0.55 });
@@ -204,11 +224,11 @@ export class WorldView {
       if (!blink) {
         const pose = { x: 0, y: 0, facing: b.facing, speed: spd, phase: b.walkPhase * 4, air: b.onGround ? undefined : b.vy, swing: b.swingProgress() >= 0 ? b.swingProgress() * 0.9 : undefined, dash: b.dashT > 0, hurt: b.hurtT > 0, crouch, lean, stab: b.crouching && L.windActive, hold: talking === null && L.bridge.hold > 0, blade: b.hasBlade, t, color: 0x000000 };
         let skinned = false; let o: ReturnType<typeof drawFigure>;
-        if (this.skin.mode !== 'procedural') { const skel: Skel = { hip: { x: 0, y: 0 }, sh: { x: 0, y: 0 }, head: { x: 0, y: 0 }, legs: [], arms: [], blade: null, headR: 0.115 }; o = drawFigure(NullG, { ...pose, skel }); skinned = this.skin.drawHero(skel, { facing: b.facing, state: this.heroState(b), t, speed: spd }); }
+        if (this.skin.mode !== 'procedural') { const skel: Skel = { hip: { x: 0, y: 0 }, sh: { x: 0, y: 0 }, head: { x: 0, y: 0 }, legs: [], arms: [], blade: null, headR: 0.115 }; o = drawFigure(NullG, { ...pose, skel }); skinned = this.skin.drawHero(skel, { facing: b.facing, state: this.heroState(b), t, speed: spd, armed: b.hasBlade, progress: b.swingProgress() }); }
         else o = null as never;
         if (!skinned) o = drawFigure(hg, pose); else { this.skin.root.visible = true; this.skin.root.position.set(bp.x, bp.y + 0.64); this.skin.root.scale.set(sx, sy); }
         const wx = (lx: number, ly: number) => ({ x: bp.x + lx * sx, y: bp.y + 0.64 + ly * sy });
-        const hd = wx(o.head.x, o.head.y); if (!skinned) drawEyes(hg, o.head, b.facing, 1, 1); if (!skinned || this.skin.eyes) this.glowAt(gi++, hd.x + b.facing * 0.04, hd.y, skinned ? 0.9 : 1.1, skinned ? 0.55 : 0.9);
+        const hd = wx(o.head.x, o.head.y); if (b.winding) this.glowAt(gi++, hd.x, hd.y + 0.25, 1.3 + b.swingProgress() * 4, 0.5); if (!skinned) drawEyes(hg, o.head, b.facing, 1, 1); if (!skinned || this.skin.eyes) this.glowAt(gi++, hd.x + b.facing * 0.04, hd.y, skinned ? 0.9 : 1.1, skinned ? 0.55 : 0.9);
         // the ribbon on his wrist (white in strict B&W mode, red with the accent toggle) with follow-through
         if (o.hand) { let rx = o.hand.x, ry = o.hand.y; for (let i = 1; i <= 5; i++) { const nx = rx - b.facing * 0.1 - b.vx * 0.016 + Math.sin(t * 9 + i) * 0.025, ny2 = ry + 0.05 + i * 0.012 + Math.cos(t * 7 + i) * 0.025 - Math.max(0, -b.vy) * 0.004; hg.moveTo(rx, ry).lineTo(nx, ny2).stroke({ width: 0.045, color: this.accent, alpha: 0.95 }); rx = nx; ry = ny2; } const hw = wx(o.hand.x, o.hand.y); this.glowAt(gi++, hw.x, hw.y, 0.5, 0.5); }
         // dash afterimages
@@ -218,8 +238,29 @@ export class WorldView {
       const h = L.ragdoll[1]; if (h) { const q = h.body.getPosition(); this.glowAt(gi++, q.x, q.y, 0.9, Math.max(0, 0.9 - L.deadTimer * 0.7)); } }
     this.trail = this.trail.filter((p) => t - p.t < 0.22).slice(-7); for (const p of this.trail) { const al = 0.28 * (1 - (t - p.t) / 0.22); drawFigure(g, { x: p.x, y: p.y, facing: p.f, dash: true, lean: 0.5, t, color: 0x000000, alpha: al }); }
     // blade slash: a bright crescent that outlives the recovery (follow-through) so control returns fast but the swing still reads
-    this.slash.t += dt; if (this.slash.t < 0.5 && !b.dead) { const k = this.slash.t; const sweep = Math.min(1, k / 0.2); const al = 0.6 * (1 - k / 0.5); const f = this.slash.facing; const cx = bp.x, cy = bp.y - 0.25; const a0 = -2.0, a1 = a0 + 2.9 * sweep; const pts: number[] = []; const r1 = 0.95, r2 = 1.55;
-      for (let i = 0; i <= 10; i++) { const a = a0 + (a1 - a0) * (i / 10); pts.push(cx + Math.cos(a) * r2 * f, cy + Math.sin(a) * r2); } for (let i = 10; i >= 0; i--) { const a = a0 + (a1 - a0) * (i / 10) * 0.88; pts.push(cx + Math.cos(a) * r1 * f, cy + Math.sin(a) * r1); } g.poly(pts).fill({ color: 0xffffff, alpha: al }); }
+    this.slash.t += dt; if (this.slash.t < 0.5 && !b.dead) { const k = this.slash.t; const hv = this.slash.kind === 'heavy', sp = this.slash.kind === 'sprint', pl = this.slash.kind === 'plunge'; const sweep = Math.min(1, k / (hv ? 0.3 : 0.2)); const al = (hv ? 0.85 : 0.6) * (1 - k / 0.5); const f = this.slash.facing; const cx = bp.x, cy = bp.y - 0.25; const a0 = hv ? -2.5 : -2.0, a1 = a0 + (hv ? 3.9 : 2.9) * sweep; const pts: number[] = []; const r1 = hv ? 1.2 : 0.95, r2 = hv ? 2.3 : sp ? 2.2 : 1.55;
+      if (sp) { for (let i = 0; i < 4; i++) { const yy = cy - 0.35 + i * 0.28; g.moveTo(cx - f * 0.2, yy).lineTo(cx + f * (1.2 + 1.2 * sweep), yy).stroke({ width: 0.05, color: 0xffffff, alpha: al }); } } else if (!pl) {
+      for (let i = 0; i <= 10; i++) { const a = a0 + (a1 - a0) * (i / 10); pts.push(cx + Math.cos(a) * r2 * f, cy + Math.sin(a) * r2); } for (let i = 10; i >= 0; i--) { const a = a0 + (a1 - a0) * (i / 10) * 0.88; pts.push(cx + Math.cos(a) * r1 * f, cy + Math.sin(a) * r1); } g.poly(pts).fill({ color: 0xffffff, alpha: al }); } }
+    this.updateNumbers(dt);
+    // --- enemy health bars (only once an enemy is engaged or hurt, so a calm scene stays clean)
+    for (const c of L.stalkers) { if (c.state === 'dying') continue; const engaged = c.hp < c.maxHp || c.state === 'chase' || c.state === 'windup' || c.state === 'lunge'; if (!engaged) continue; const p = c.body.getPosition(); const w = 0.95, h = 0.09, x0 = p.x - w / 2, y0 = p.y - 1.12;
+      g.rect(x0 - 0.03, y0 - 0.03, w + 0.06, h + 0.06).fill({ color: 0x000000, alpha: 0.7 }); g.rect(x0, y0, w * Math.max(0, c.hp / c.maxHp), h).fill({ color: c.hitFlash > 0 ? 0xffffff : 0xdcdcdc, alpha: 0.95 });
+      for (let i = 1; i < c.maxHp; i++) g.rect(x0 + (w * i) / c.maxHp - 0.01, y0, 0.02, h).fill(0x000000); if (c.state === 'windup') g.circle(p.x, y0 - 0.2, 0.07).fill({ color: 0xffffff, alpha: 0.5 + Math.sin(t * 40) * 0.5 }); }
+    // --- boss bars: shield over the Seal, three pips for the Seal itself
+    if (L.boss.active && !L.boss.arbiter) { const sx2 = L.def.boss.sealX, by = gy0 - 10.2, w = 4.4; g.rect(sx2 - w / 2 - 0.04, by - 0.04, w + 0.08, 0.2).fill({ color: 0x000000, alpha: 0.75 }); g.rect(sx2 - w / 2, by, w * Math.max(0, L.boss.shield / L.boss.shieldMax), 0.12).fill({ color: 0xffffff, alpha: 0.9 });
+      for (let i = 0; i < 3; i++) g.circle(sx2 - 0.5 + i * 0.5, by + 0.5, 0.11).fill({ color: i < L.boss.seal ? 0xffffff : 0x333333, alpha: 0.95 }); }
+    // --- Puzzle 3: the Inverted Hourglass (two lanes; the lethal lane flips, the next one flickers first)
+    const hd = L.def.hourglass; if (hd) { const H = L.hg; const gyh = L.def.ground[2].pts[0][1]; const cxh = hd.x0 + (hd.cells * hd.w) / 2;
+      for (let i = 0; i < hd.cells; i++) { const x0 = hd.x0 + i * hd.w; const raised = i % 2 === 1; const top = gyh - (raised ? hd.raise : 0); const lethal = i % 2 === H.phase; const warn = H.warn && !lethal;
+        if (raised) { g.rect(x0, top, hd.w, hd.raise + 0.2).fill(0x000000); g.moveTo(x0, top).lineTo(x0 + hd.w, top).stroke({ width: 0.03, color: 0x8a8a8a, alpha: 0.6 }); }
+        if (lethal || warn) { const k = lethal ? 1 : (Math.sin(t * 34) > 0 ? 0.55 : 0.15); const n = Math.floor(hd.w / 0.42); for (let j = 0; j < n; j++) { const sx3 = x0 + 0.12 + j * (hd.w - 0.24) / n; g.poly([sx3, top, sx3 + 0.17, top - 0.62 * k, sx3 + 0.34, top]).fill({ color: 0xffffff, alpha: lethal ? 0.95 : 0.7 }); } if (lethal) this.glowAt(gi++, x0 + hd.w / 2, top - 0.3, 3.4, 0.35); }
+        else for (let j = 0; j < 7; j++) g.rect(x0 + 0.2 + j * (hd.w - 0.4) / 7, top - 0.03, 0.12, 0.03).fill({ color: 0xffffff, alpha: 0.22 }); }
+      const hy = gyh - 8.2, hw2 = 1.5, hh2 = 1.9; const fillT = Math.min(1, H.t / hd.period);   // a huge hourglass in the sky: sand falls as the flip approaches
+      g.poly([cxh - hw2, hy - hh2, cxh + hw2, hy - hh2, cxh + 0.12, hy, cxh + hw2, hy + hh2, cxh - hw2, hy + hh2, cxh - 0.12, hy]).stroke({ width: 0.06, color: 0xffffff, alpha: 0.35 });
+      const top2 = hh2 * (1 - fillT); g.poly([cxh - hw2 * (top2 / hh2), hy - top2, cxh + hw2 * (top2 / hh2), hy - top2, cxh + 0.1, hy, cxh - 0.1, hy].map((v, i) => (i % 2 === 1 ? v : v))).fill({ color: 0xffffff, alpha: 0.12 }); g.rect(cxh - 0.03, hy, 0.06, hh2).fill({ color: 0xffffff, alpha: H.on ? 0.4 : 0.1 }); }
+    // --- debug hit/hurt boxes (F4): what the simulation actually tests
+    if (this.debugBoxes) { const st = { width: 0.03, color: 0xffffff, alpha: 0.9 }; const bb = L.boy; g.rect(bp.x - 0.22, bp.y - 0.64, 0.44, 1.28).stroke(st); const sb = bb.swingBox(); if (sb) g.rect(sb.x0, sb.y0, sb.x1 - sb.x0, sb.y1 - sb.y0).fill({ color: 0xffffff, alpha: 0.22 }).stroke(st);
+      for (const c of L.stalkers) { const p = c.body.getPosition(); g.rect(p.x - 0.22, p.y - 0.62, 0.44, 1.24).stroke({ width: 0.03, color: 0xaaaaaa, alpha: 0.9 }); } }
     this.fx.draw(g);
     // dust motes near the hero for atmosphere
     const rd = rng(401); for (let i = 0; i < 22; i++) { const x = cam.x + (rd() - 0.5) * 30 + Math.sin(t * 0.3 + i) * 0.6, y = cam.y + (rd() - 0.5) * 13 + Math.cos(t * 0.4 + i * 2) * 0.5; g.circle(x, y, 0.025 + rd() * 0.025).fill({ color: 0xffffff, alpha: 0.18 + rd() * 0.2 }); }

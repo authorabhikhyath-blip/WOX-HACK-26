@@ -9,6 +9,7 @@ import { Menus, dialogue, inspector } from '../ui/ui';
 import { Skin } from '../view/skin';
 import { saveSettings } from '../settings';
 import { Tutor } from '../ui/tutor';
+import { startOnboarding, needsOnboarding, ONBOARD_KEY } from '../ui/onboarding';
 import story from '../../content/story.json';
 import { sharedMemory } from '../ai/mind';
 import { sfx, audioCtx, startAmbience, stopAmbience, setMood, setHeartbeat, loadSamples } from '../systems/audio';
@@ -17,12 +18,12 @@ import { DT } from '../sim/core';
 
 type Mode = 'title' | 'play' | 'ended';
 // hit-stop table (frames @60fps): weak -> climactic. Capped per second so rapid combos never feel laggy.
-const HITSTOP: Record<string, number> = { hit: 3, kill: 6, hurt: 4, sealHit: 9 }; const HS_CAP = 14;
+const HITSTOP: Record<string, number> = { hit: 3, kill: 6, hurt: 4, sealHit: 9, slam: 5 }; const HS_CAP = 14;
 const STEP = 1000 / 60;
 
 export class Game {
   segDeaths = 0; assist = 0; lastDeath: { cause: string; x: number } | null = null; prevDeathX = -1; slowT = 0; lastMemToast = 0; tutor!: Tutor; trauma = 0; punch = 0; wakeLock = 0; hsFrames = 0; hsT = 0; view!: WorldView; level!: Level; controls!: Controls; menus!: Menus; mode: Mode = 'title';
-  acc = 0; pending = { jumpPressed: false, jumpReleased: false, attackPressed: false, hop: false, interact: false };
+  holdSim = false; acc = 0; pending = { jumpPressed: false, jumpReleased: false, attackPressed: false, heavyPressed: false, hop: false, interact: false };
   story: { flags: Flags; deaths: number; startedAt: number; idle: number; talkedTo: Set<string> } = { flags: {}, deaths: 0, startedAt: 0, idle: 0, talkedTo: new Set() };
   cam: Cam = { x: 4, y: 5.05, zoom: 1.2, shake: 0 }; freeze = 0; talkingId: string | null = null; lastZoom = 1.2; t = 0; respawning = false; arbiterTimer = 0; endShown = false; bossHandled = false;
 
@@ -30,12 +31,14 @@ export class Game {
 
   init() {
     const canvas = this.app.canvas as HTMLCanvasElement; document.getElementById('game-container')!.appendChild(canvas);
-    this.view = new WorldView(this.app, def); this.relayout();
+    this.view = new WorldView(this.app, def); this.view.thunder = () => { if (this.mode === 'play') sfx.thunder(); }; this.relayout();
     this.controls = new Controls(() => canvas, (cx, cy) => ({ x: cx, y: cy }));
     this.menus = new Menus({ onPlay: () => this.beginRun(true), onResume: () => { this.acc = 0; }, openJournal: () => this.openJournal(), onQuit: () => { this.mode = 'title'; dialogue.close(); stopAmbience(); this.resetLevel(); }, onRestart: () => this.beginRun(false), applyDisplay: () => this.relayout() });
-    this.menus.init(); this.tutor = new Tutor(document.getElementById('ui')!); this.resetLevel(); this.menus.showTitle();
+    this.menus.init(); { const col = document.getElementById('m-ctl')!; const b = document.createElement('button'); b.className = 'btn'; b.id = 'm-tour'; b.textContent = 'Guided tour'; b.dataset.nav = ''; col.parentElement!.insertBefore(b, col); b.onclick = () => { this.menus.closeAll(); localStorage.removeItem(ONBOARD_KEY); startOnboarding(() => this.controls.device, () => this.menus.showTitle()); }; }
+    this.tutor = new Tutor(document.getElementById('ui')!); this.resetLevel(); this.menus.showTitle();
     window.addEventListener('resize', () => this.relayout()); onSettingsChange(() => { this.relayout(); if (settings.skin !== this.view.skin.loadedId) void this.view.setSkin(settings.skin); });
     void this.view.setSkin(settings.skin); void Skin.list().then((l) => this.menus.setSkins(l));
+    window.addEventListener('keydown', (e) => { if (e.key === 'F4') { e.preventDefault(); this.view.debugBoxes = !this.view.debugBoxes; this.menus.toast(this.view.debugBoxes ? 'Hit boxes on' : 'Hit boxes off'); } });
     window.addEventListener('keydown', async (e) => { if (e.key !== 'F3') return; e.preventDefault(); const l = ['procedural', ...(await Skin.list()).map((s) => s.id)]; const i = l.indexOf(settings.skin); settings.skin = l[(i + 1) % l.length]; saveSettings(); this.menus.syncSettings(); this.menus.toast('Character style: ' + settings.skin); });
     this.app.ticker.add((tk) => this.frame(Math.min(tk.deltaMS, 100)));
   }
@@ -45,7 +48,7 @@ export class Game {
   beginRun(prologue: boolean) {
     resetRun(); this.story = { flags: {}, deaths: 0, startedAt: performance.now(), idle: 0, talkedTo: new Set() }; this.resetLevel(); this.mode = 'play'; this.endShown = false; this.bossHandled = false; this.arbiterTimer = 0; this.tutor.reset();
     const start = () => { this.mode = 'play'; this.story.startedAt = performance.now(); this.acc = 0; audioCtx(); void loadSamples(); startAmbience(); this.view.wake(); this.wakeLock = 1.25; this.lastZoom = 1.65; const z = def.zones[0]; this.menus.zoneCard(z.name, z.objective); };
-    const go = () => { if (!localStorage.getItem('wox.seenHowTo')) { localStorage.setItem('wox.seenHowTo', '1'); this.menus.showHowTo(start); } else start(); };
+    const go = () => { if (needsOnboarding()) { this.holdSim = true; this.controls.enabled = false; startOnboarding(() => this.controls.device, () => { this.holdSim = false; this.controls.enabled = true; start(); }); } else start(); };
     this.mode = 'play'; if (prologue) this.menus.cine.play(go); else go();
   }
 
@@ -70,6 +73,7 @@ export class Game {
   private puzzleState(): string {
     const L = this.level, x = L.boy.pos.x;
     if (x < 95) return `mirror_gate:${L.flags.gateOpen ? 'open' : 'locked'}`;
+    if (x >= 213 && x < 238 && L.def.hourglass) return `inverted_hourglass:lethal_lane=${L.hg.phase ? 'raised' : 'ground'}${L.hg.warn ? ' (about to flip)' : ''}`;
     if (x < 200) return `bridge:${L.bridge.state}${L.marrow.failed ? ' (marrow cut the rope)' : ''}`;
     return `seal:${L.boss.active ? 'fight shield=' + L.boss.shield.toFixed(0) : 'sealed'}`;
   }
@@ -111,14 +115,14 @@ export class Game {
     if (!blocked && this.mode === 'play') this.menus.tipText(this.tutor.cur ? null : this.promptText());
     else this.menus.tipText(null);
     if (this.freeze > 0) this.freeze--;
-    else if (this.mode === 'play' && !this.menus.cine.el.classList.contains('show')) {
+    else if (this.mode === 'play' && !this.holdSim && !this.menus.cine.el.classList.contains('show')) {
       const live = !this.menus.blocking || dialogue.active; // world keeps ticking during dialogue (static never rests)
       if (live) {
-        const inDlg = dialogue.active; this.pending.jumpPressed ||= a.jumpPressed && !inDlg; this.pending.jumpReleased ||= a.jumpReleased; this.pending.attackPressed ||= a.attackPressed && !inDlg; this.pending.hop ||= a.hop && !inDlg; this.pending.interact ||= a.interactPressed && !inDlg;
+        const inDlg = dialogue.active; this.pending.jumpPressed ||= a.jumpPressed && !inDlg; this.pending.jumpReleased ||= a.jumpReleased; this.pending.attackPressed ||= a.attackPressed && !inDlg; this.pending.heavyPressed ||= !!a.heavyPressed && !inDlg; this.pending.hop ||= a.hop && !inDlg; this.pending.interact ||= a.interactPressed && !inDlg;
         this.acc = Math.min(this.acc + dtMs, 100); if (this.wakeLock > 0) this.wakeLock -= dtMs / 1000;
         while (this.acc >= STEP) {
-          const s: Actions = inDlg || this.wakeLock > 0 ? this.idleActions() : { ...a, jumpPressed: this.pending.jumpPressed, jumpReleased: this.pending.jumpReleased, attackPressed: this.pending.attackPressed, hop: this.pending.hop };
-          this.pending = { jumpPressed: false, jumpReleased: false, attackPressed: false, hop: false, interact: false }; L.step(s); this.acc -= STEP; this.handleEvents();
+          const s: Actions = inDlg || this.wakeLock > 0 ? this.idleActions() : { ...a, jumpPressed: this.pending.jumpPressed, jumpReleased: this.pending.jumpReleased, attackPressed: this.pending.attackPressed, heavyPressed: this.pending.heavyPressed, hop: this.pending.hop };
+          this.pending = { jumpPressed: false, jumpReleased: false, attackPressed: false, heavyPressed: false, hop: false, interact: false }; L.step(s); this.acc -= STEP; this.handleEvents();
           if (this.mode !== 'play') break;
         }
         if (!inDlg && a.interactPressed) this.interact();
@@ -126,7 +130,7 @@ export class Game {
     }
     this.afterStep(dtMs / 1000, a);
   }
-  private idleActions(): Actions { return { x: 0, down: false, up: false, hop: false, interactHeld: false, grabHeld: false, throwPressed: false, aimStick: null, jumpHeld: false, jumpPressed: false, jumpReleased: false, attackPressed: false, interactPressed: false, commandPressed: false, pausePressed: false, inspectorPressed: false, helpPressed: false, journalPressed: false, aim: null }; }
+  private idleActions(): Actions { return { sprintHeld: false, heavyPressed: false, x: 0, down: false, up: false, hop: false, interactHeld: false, grabHeld: false, throwPressed: false, aimStick: null, jumpHeld: false, jumpPressed: false, jumpReleased: false, attackPressed: false, interactPressed: false, commandPressed: false, pausePressed: false, inspectorPressed: false, helpPressed: false, journalPressed: false, aim: null }; }
 
   private promptText(): string | null {
     const L = this.level; const b = L.boy; if (b.dead || dialogue.active) return null; const bx = b.pos.x; const c = this.controls;
@@ -143,6 +147,8 @@ export class Game {
     for (const e of ev) { this.view.handle(e, L); this.tutor.note(e); const hs = HITSTOP[e.t]; if (hs) this.hitstop(hs); this.addTrauma(e.t); }
     for (const e of ev) switch (e.t) {
       case 'jump': sfx.jump(); break; case 'land': if (e.v > 3) sfx.land(e.v); break; case 'step': sfx.step(); break; case 'swing': sfx.swing(); break; case 'dash': sfx.dash(); break;
+      case 'noStamina': this.menus.flashStamina(); sfx.deny(); break; case 'exhausted': this.menus.toast('Winded. Catch your breath'); sfx.deny(); break;
+      case 'slam': sfx.rubble(); this.punch = 0.06; break; case 'hgFlip': sfx.chime(0.5); break;
       case 'hit': sfx.hit(); break; case 'kill': sfx.hit(); this.punch = 0.05; break;
       case 'hurt': sfx.hurt(); if (L.boy.hp > 0 && L.boy.hp <= 25) this.slowT = 0.6; break;   // clutch moment: brief slow-motion when you survive on a sliver
       case 'die': sfx.die(); setHeartbeat(0); this.story.deaths++; this.segDeaths++; this.assist = settings.assist ? Math.min(3, Math.floor(this.segDeaths / 2)) : 0; this.lastDeath = { cause: e.cause, x: L.boy.pos.x }; break;
@@ -161,7 +167,7 @@ export class Game {
 
   private hitstop(frames: number) { const now = performance.now(); if (now - this.hsT > 1000) { this.hsT = now; this.hsFrames = 0; } if (this.hsFrames + frames > HS_CAP) return; this.hsFrames += frames; this.freeze = Math.max(this.freeze, frames); }
   /** Trauma model: shake = trauma^2, decays smoothly; impacts add (no per-hit reset pulse). */
-  private addTrauma(t: string) { const add: Record<string, number> = { hit: 0.22, kill: 0.3, hurt: 0.45, chime: 0.16, sealHit: 0.7, die: 0.5, rubble: 0.2, shatter: 0.12, wave: 0.12, dash: 0.05, land: 0.03, gate: 0.35, bridge: 0.3, maskWrong: 0.5 }; if (add[t]) this.trauma = Math.min(1, this.trauma + add[t]); }
+  private addTrauma(t: string) { const add: Record<string, number> = { slam: 0.4, hit: 0.22, kill: 0.3, hurt: 0.45, chime: 0.16, sealHit: 0.7, die: 0.5, rubble: 0.2, shatter: 0.12, wave: 0.12, dash: 0.05, land: 0.03, gate: 0.35, bridge: 0.3, maskWrong: 0.5 }; if (add[t]) this.trauma = Math.min(1, this.trauma + add[t]); }
 
   // ------------------------------------------------------------------ boss + final lock
   private startBossIntro() {
@@ -200,7 +206,7 @@ export class Game {
     this.menus.setStatic(L.gap, this.mode === 'play');
     this.menus.setJourney(b.pos.x / def.boss.sealX, L.lanternLit, `ECHOES ${L.echoes.filter((e) => e.taken).length}/${L.echoes.length}`);
     // HUD + audio mood
-    const frac = b.hp / b.maxHp; this.menus.setHealth(frac, this.mode === 'play' && (frac < 0.999 || b.invuln > 0)); this.menus.setPressure(1 - L.gap / 22);
+    const frac = b.hp / b.maxHp; this.menus.setHealth(frac, this.mode === 'play' && (frac < 0.999 || b.invuln > 0), b.stamina / b.maxStamina, b.exhausted); this.menus.setPressure(1 - L.gap / 22);
     setMood({ wall: Math.max(0, 1 - L.gap / 26), tension: Math.max(0, 1 - L.gap / 14) + (L.boss.active ? 0.6 : 0), wind: L.windActive ? 1 : 0 });
     if (this.mode === 'play') setHeartbeat(frac < 0.3 && !b.dead ? 92 : 0);
     void DT;

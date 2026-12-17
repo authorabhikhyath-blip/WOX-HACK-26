@@ -29,12 +29,13 @@ export const severance: LevelDef = {
   winds: [{ x0: 142, x1: 168, period: 5.5, duty: 0.4 }],   // Erasure Winds: crouch to anchor
   stalkers: [
     { id: 's1', x: 50, range: 4 }, { id: 's2', x: 64, range: 4 },
-    { id: 's3', x: 118, range: 4 }, { id: 's4', x: 150, range: 4 }, { id: 's5', x: 226, range: 4 },
+    { id: 's3', x: 118, range: 4 }, { id: 's4', x: 150, range: 4 },
   ],
   lanterns: [{ x: 2 }, { x: 72 }, { x: 99 }, { x: 140 }, { x: 170 }, { x: 207 }, { x: 236 }],
   blade: { x: 41 },                                       // found AFTER the crossing: move -> jump -> (test) shards -> blade -> stalkers
   gate: { x: 92.5, masks: [87.2, 88.8, 90.4] },          // Puzzle 1: only Vane knows which mask
   bridge: { x0: 176, x1: 194, plateX: 174.2, marrowX: 196.5 },   // Puzzle 2: the Weight of Trust
+  hourglass: { x0: 215, cells: 6, w: 3.2, raise: 1.2, period: 3.4, tele: 1.0 },   // Puzzle 3: the Inverted Hourglass, two lanes, spikes that flip
   rubbleZone: [166, 176],
   npcs: [{ id: 'vane', x: 83, talkRange: 9 }, { id: 'marrow', x: 196.5, talkRange: 24 }, { id: 'sera', x: 212, talkRange: 7 }, { id: 'discard', x: 252, talkRange: 40 }],
   boss: { triggerX: 240, x: 252, sealX: 259 },
@@ -44,7 +45,8 @@ export const severance: LevelDef = {
     { x: 70, name: 'THE MIRROR GATE', objective: 'The gatekeeper knows the way.' },
     { x: 96, name: 'THE CLOCKWORK CHASM', objective: 'Time the bells.' },
     { x: 168, name: 'THE WEIGHT OF TRUST', objective: 'He will not cross alone.' },
-    { x: 200, name: 'THE SEAL OF UNMAKING', objective: 'Reach the Seal.' },
+    { x: 200, name: 'THE INVERTED HOURGLASS', objective: 'Stand where the spikes are not.' },
+    { x: 237, name: 'THE SEAL OF UNMAKING', objective: 'Reach the Seal.' },
   ],
   zoom: [{ x: 0, z: 1.2 }, { x: 14, z: 1.0 }, { x: 60, z: 0.95 }, { x: 100, z: 0.95 }, { x: 170, z: 0.85 }, { x: 200, z: 0.95 }, { x: 240, z: 0.78 }],
 };

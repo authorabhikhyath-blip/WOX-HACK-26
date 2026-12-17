@@ -19,7 +19,7 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
-  windowRes: 'auto', renderScale: 1, grain: 0.45, bloom: true, post: true, assist: true, skin: 'procedural', accent: false,
+  windowRes: 'auto', renderScale: 1, grain: 0.45, bloom: true, post: true, assist: true, skin: 'hero-sheet', accent: false,
   master: 0.8, sfx: 0.7, voice: 0.9, ttsOn: true,
   micId: 'default', speakerId: 'default',
   shake: 0.7, chatty: 0.6, brain: 'auto',

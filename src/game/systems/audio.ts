@@ -54,6 +54,8 @@ const raw = {
   jump: () => burst(0.12, 0.12, 700, 0.8, 'bandpass', 0, 1800),
   land: (v = 6) => { burst(0.11, Math.min(0.3, 0.08 + v * 0.012), 180, 0.7, 'lowpass'); tone(70, 0.1, 'sine', 0.15, 45); },
   step: () => burst(0.05, 0.05 + Math.random() * 0.03, 500 + Math.random() * 300, 1, 'bandpass'),
+  thunder: () => { burst(1.8, 0.2, 90, 0.6, 'lowpass'); },
+  deny: () => { tone(180, 0.09, 'square', 0.06, 120); },
   swing: () => burst(0.16, 0.13, 900, 0.9, 'bandpass', 0, 2600),
   dash: () => burst(0.18, 0.16, 500, 0.7, 'bandpass', 0, 3000),
   hit: () => { burst(0.1, 0.26, 1400, 1.2, 'bandpass'); tone(150, 0.12, 'square', 0.1, 70); },
