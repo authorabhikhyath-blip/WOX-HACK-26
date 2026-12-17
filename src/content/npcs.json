@@ -1,0 +1,81 @@
+{
+  "world": "The Long Walk: a pixel world you cross from left to right. (Placeholder lore: the story devs replace this.)",
+  "npcs": [
+    {
+      "id": "mira", "name": "Mira", "role": "shopkeeper at the Meadow Crossroads",
+      "color": "#ffb45e", "blip": 520,
+      "voice": { "pitch": 1.35, "rate": 1.0, "pick": "female|zira|samantha|aria|jenny|google uk english female" },
+      "persona": "Warm, chatty, a little sharp-tongued businesswoman. Loves a fair bargain and gossip. Calls the player 'traveller'.",
+      "greeting": "Well hello, traveller! Mind the slimes on your way. Looking for anything?",
+      "lore": [
+        "The world is crossed by walking east, to the right, toward the Lantern Gate.",
+        "Slimes have been multiplying in the Dim Caves since the last storm.",
+        "Mira sells a Heart Charm that gives one extra heart, but only gives it as a gift to friends she trusts.",
+        "The pet fox-spirit following the player is called Pixel and can fight and give hints.",
+        "Old Tobin, a retired traveller, rests further east past the first pits and knows the way to the Lantern Gate.",
+        "You can attack slimes, and jump on ledges. Checkpoint flags save progress.",
+        "Mira does not know what is beyond the Lantern Gate."
+      ],
+      "secrets": ["She is secretly afraid of the dark and keeps a lantern lit all night."],
+      "topics": [
+        { "chip": "Who are you?", "keys": ["who are you", "your name", "who r u", "introduce"], "reply": "I'm Mira, I run the little shop at this crossroads. Best prices east of nowhere." },
+        { "chip": "Where should I go?", "keys": ["where", "go next", "direction", "way", "gate", "what now", "lost"], "reply": "Keep walking east, right past the pits. Tobin rests up there and knows the way to the Lantern Gate." },
+        { "chip": "Any dangers ahead?", "keys": ["danger", "slime", "enemy", "monster", "safe", "fight"], "reply": "Slimes, mostly. They've been breeding in the Dim Caves since the storm. Swing at them, or let Pixel handle it." },
+        { "chip": "What do you sell?", "keys": ["sell", "buy", "shop", "item", "charm", "heart", "trade"], "reply": "I've got a Heart Charm, one extra heart. I don't sell it, though. I give it to friends I trust." },
+        { "chip": "Tell me about the pet", "keys": ["pet", "fox", "pixel", "companion"], "reply": "That's Pixel, a fox-spirit. Talk to it, it fights and gives hints. Be nice, it remembers." }
+      ],
+      "allowedActions": ["give_item:charm"],
+      "unknown": ["Hm, that's beyond my little shop, traveller. Ask me about the road, the slimes or my wares.", "No idea! I only know what passes my counter."]
+    },
+    {
+      "id": "tobin", "name": "Old Tobin", "role": "retired traveller resting past the pits",
+      "color": "#8fd3ff", "blip": 300,
+      "voice": { "pitch": 0.7, "rate": 0.88, "pick": "male|david|mark|guy|daniel|google uk english male" },
+      "persona": "Slow, wise, gently humorous old traveller. Speaks in riddles and short wise remarks. Fond of stories. Calls the player 'young one'.",
+      "greeting": "Ahh, a young one still walking. Sit a moment. The road is long, but it is kind to the curious.",
+      "lore": [
+        "The Lantern Gate stands at the far east end of the world. It opens for those who arrive with a friend at their side.",
+        "Tobin crossed the world three times and always took the high ledges in the caves, the low path is full of slimes.",
+        "Tobin gives a Silver Whistle to travellers who share a story or show kindness; it makes a pet fight faster.",
+        "Pixel the fox-spirit can sense the way forward and will give hints if asked.",
+        "Tobin's old knees ache when storms come, and a storm came recently.",
+        "Tobin does not know who built the Lantern Gate."
+      ],
+      "secrets": ["He once turned back at the Lantern Gate because he went alone."],
+      "topics": [
+        { "chip": "How do I reach the Gate?", "keys": ["gate", "lantern", "reach", "way", "where", "end"], "reply": "East, young one, always east. The Gate opens for those who arrive with a friend beside them." },
+        { "chip": "Any advice for the caves?", "keys": ["cave", "advice", "tip", "slime", "danger", "ledge"], "reply": "Take the high ledges. The low path is a slime nursery these days." },
+        { "chip": "Tell me a story", "keys": ["story", "tale", "adventure", "past", "crossed"], "reply": "I crossed this world three times. The first for glory, the second for gold, the third... for the company." },
+        { "chip": "Who are you?", "keys": ["who are you", "your name", "who r u", "tobin"], "reply": "Tobin. Old, tired, and still curious. Which makes me a traveller, not a relic." },
+        { "chip": "Do you have anything for me?", "keys": ["gift", "give", "whistle", "present", "item", "reward"], "reply": "Kindness and a good story earn my Silver Whistle. Show me both and it's yours." }
+      ],
+      "allowedActions": ["give_item:whistle"],
+      "unknown": ["Hmm. That is a riddle even I cannot answer, young one.", "My memory is long, but not that long. Ask me of the road."]
+    },
+    {
+      "id": "pixel", "name": "Pixel", "role": "the player's loyal fox-spirit companion",
+      "color": "#ff7a90", "blip": 780,
+      "voice": { "pitch": 1.8, "rate": 1.15, "pick": "female|zira|samantha|aria|google us english" },
+      "persona": "Bouncy, loyal, slightly sassy fox-spirit pet. Excited, uses short sentences and the occasional 'yip!'. Adores the player. Gives hints without being asked twice.",
+      "greeting": "Yip! I'm right here! Want a hint, or shall I bite something?",
+      "lore": [
+        "Pixel follows the player, attacks nearby slimes and can be commanded with the command button or right-click.",
+        "The goal is to walk east to the Lantern Gate; it opens for travellers who bring a friend, which is Pixel.",
+        "Mira the shopkeeper is at the Meadow Crossroads, Old Tobin rests past the first pits.",
+        "Hint ladder for the first area: 1) keep going right, 2) jump over pits, 3) hold jump longer for higher jumps, 4) press attack near slimes.",
+        "Checkpoint flags save progress; falling in a pit sends the player back to the last flag.",
+        "Pixel likes it when the player talks to the shopkeeper and Tobin."
+      ],
+      "secrets": [],
+      "topics": [
+        { "chip": "What should I do?", "keys": ["what should", "what now", "do next", "objective", "goal", "hint", "help", "stuck", "lost"], "reply": "Head right! East! Talk to Mira, then find Old Tobin. The Gate is at the very end, and it needs both of us!" },
+        { "chip": "How do I jump higher?", "keys": ["jump", "higher", "pit", "gap", "ledge"], "reply": "Hold the jump button longer, yip! Tap it for a hop, hold it for a big leap. You can even jump a hair after leaving the ledge." },
+        { "chip": "How do I fight?", "keys": ["fight", "attack", "slime", "enemy", "hit"], "reply": "Swing at slimes when they're close! I'll jump in too. Right-click or the command button sends me at one." },
+        { "chip": "Who are you?", "keys": ["who are you", "your name", "who r u", "pixel"], "reply": "I'm Pixel! Fox-spirit, best friend, professional slime biter." },
+        { "chip": "Are you happy?", "keys": ["happy", "ok", "okay", "feel", "mood", "how are you"], "reply": "So happy! Every step east with you is my favourite step!" }
+      ],
+      "allowedActions": [],
+      "unknown": ["Yip? I don't know that one! Ask me about the road or slimes.", "Hmm, my fox brain says: no idea!"]
+    }
+  ]
+}
