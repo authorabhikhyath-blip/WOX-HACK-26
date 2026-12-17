@@ -147,7 +147,10 @@ export class Boy {
     if (target === 0 && Math.abs(v.x) < 0.3 && ground && !locked) b.setLinearVelocity(new Vec2(0, v.y));   // velocity dead zone: no creeping or jitter at rest
     const f = m * clamp((target - v.x) / DT, -acc, acc);
     b.applyForceToCenter(new Vec2(f, 0), true);
-    if (a.x !== 0 && !this.grabJoint && !locked && this.swingT <= 0) this.facing = a.x > 0 ? 1 : -1;
+    // face the way you steer. Only the committed part of an attack (wind-up + active frames) locks the facing; recovery can already turn.
+    const committed = !!this.atk && this.swingT > 0 && (this.plunging || this.atkTotal - this.swingT < TUNE.atk[this.atk].windup + TUNE.atk[this.atk].active);
+    if (a.x !== 0 && !this.grabJoint && !locked && !committed) this.facing = a.x > 0 ? 1 : -1;
+    else if (a.x === 0 && !this.grabJoint && !locked && !committed && Math.abs(v.x) > 1.2 && ground) this.facing = v.x > 0 ? 1 : -1;   // sliding to a stop keeps the direction of travel
     if (this.grabJoint && a.x !== 0) { /* keep facing toward the crate while dragging */ }
 
     // ---------------- jump (coyote + buffer, variable height, apex hang, snappy fall)

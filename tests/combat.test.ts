@@ -46,4 +46,9 @@ const stepEv = (L: Level, a: Partial<Actions>) => { L.step({ ...base(), ...a });
 { // no jitter at rest: standing still keeps velocity exactly zero
   const L = mk(); step(L, 60, { x: 1 }); step(L, 90); ok(Math.abs(L.boy.vx) < 0.01, `rests at zero velocity (${L.boy.vx.toFixed(3)})`);
 }
+{ // facing follows the steering direction immediately, including mid-air and during attack recovery
+  const L = mk(); step(L, 20, { x: 1 }); ok(L.boy.facing === 1, 'faces right when moving right'); step(L, 2, { x: -1 }); ok(L.boy.facing === -1, 'turns left the frame you steer left');
+  step(L, 20, { x: 1 }); step(L, 1, { attackPressed: true }); step(L, 3, { x: -1 }); ok(L.boy.facing === 1, 'facing is locked during the wind-up of an attack'); step(L, 40, { x: -1 }); ok(L.boy.facing === -1, 'turns again as soon as the attack recovers');
+  const L2 = mk(); L2.boy.body.setPosition(new Vec2(L2.boy.pos.x, L2.boy.pos.y - 2)); step(L2, 3, { x: -1 }); ok(L2.boy.facing === -1, 'turns in mid-air');
+}
 console.log(`${pass} passed, ${fail} failed`); if (fail) process.exit(1);

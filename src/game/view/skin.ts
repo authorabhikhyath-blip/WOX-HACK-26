@@ -61,7 +61,7 @@ export class Skin {
       const F = m.frames; const FB: Record<string, string> = { heavy: 'slash', sprintSlash: 'slash', plunge: 'fall', sprint: 'run', slash: 'idle', fall: 'jump' };
       const key = [o.armed ? o.state + '_armed' : '', o.state, FB[o.state] ?? '', o.armed ? 'idle_armed' : '', 'idle'].find((k) => k && F.states[k]?.length) ?? 'idle'; const list = F.states[key] ?? []; if (!list.length) return false;
       const attack = ['slash', 'heavy', 'sprintSlash', 'plunge'].includes(o.state) && (o.progress ?? -1) >= 0;   // attacks are driven by the swing timeline, not a free-running clock
-      const idx = attack ? Math.min(list.length - 1, Math.floor((o.progress as number) * list.length)) : (o.state === 'run' || o.state === 'sprint') && o.phase !== undefined ? Math.floor((((o.phase * (o.state === 'sprint' ? 0.8 : 1)) % 3.8) / 3.8) * list.length) % list.length : Math.floor(o.t * F.fps) % list.length; const tex = this.tex.get(list[idx]); if (!tex) return false;
+      const idx = attack ? Math.min(list.length - 1, Math.floor((o.progress as number) * list.length)) : (o.state === 'run' || o.state === 'sprint') && o.phase !== undefined ? Math.floor((((o.phase * (o.state === 'sprint' ? 0.8 : 1)) % 3.8) / 3.8) * list.length) % list.length : Math.floor(o.t * F.fps * (o.state === 'idle' ? 0.3 : 1)) % list.length; const tex = this.tex.get(list[idx]); if (!tex) return false;
       let s = this.frameSprite; if (!s) { s = new Sprite(); this.frameSprite = s; this.root.addChild(s); }
       const an = F.anchor ?? [0.5, 1]; s.visible = true; s.texture = tex; s.anchor.set(an[0], an[1]); const h = F.height; s.height = h; s.width = h * (tex.width / tex.height) * f; s.position.set(0, 0); s.zIndex = 5; return true;
     }
