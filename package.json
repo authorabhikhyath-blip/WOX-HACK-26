@@ -16,7 +16,8 @@
     "capture": "node tools/capture.cjs",
     "validate": "node tools/validate-content.mjs",
     "features": "node tools/features.cjs",
-    "capture:extras": "node tools/capture-extras.cjs"
+    "capture:extras": "node tools/capture-extras.cjs",
+    "sync:main": "node tools/sync-main.mjs"
   },
   "dependencies": {
     "@fontsource/cormorant-garamond": "^5.3.1",
