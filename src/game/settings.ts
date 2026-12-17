@@ -1,11 +1,11 @@
 // Persistent player settings (localStorage). Single source of truth for menu + game.
-export type ScaleMode = 'fit' | 'integer';
 export type BrainMode = 'auto' | 'cloud' | 'offline';
 
 export interface Settings {
   windowRes: string;        // 'auto' | '1280x720' | ...
-  scaleMode: ScaleMode;
-  crt: boolean;
+  renderScale: number;      // 0.5..1 internal resolution (performance)
+  grain: number;            // 0..1 film grain
+  bloom: boolean;
   master: number; sfx: number; voice: number;
   ttsOn: boolean;
   micId: string; speakerId: string;
@@ -15,13 +15,13 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
-  windowRes: 'auto', scaleMode: 'integer', crt: false,
+  windowRes: 'auto', renderScale: 1, grain: 0.6, bloom: true,
   master: 0.8, sfx: 0.7, voice: 0.9, ttsOn: true,
   micId: 'default', speakerId: 'default',
   shake: 0.7, chatty: 0.6, brain: 'auto',
 };
 
-const KEY = 'wox.settings.v1';
+const KEY = 'wox.settings.v2';
 export const settings: Settings = (() => {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; }
   catch { return { ...DEFAULTS }; }
