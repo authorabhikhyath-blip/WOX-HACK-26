@@ -16,13 +16,16 @@ export interface Settings {
   shake: number;            // 0..1 screenshake amount
   chatty: number;           // 0..1 pet barks frequency
   brain: BrainMode;
+  stickDeadzone: number;    // 0..0.6 ignored stick travel
+  deadzoneType: 'radial' | 'axial' | 'off';
+  moveSmooth: number;       // 0..1 ramps horizontal input over a couple of frames (calms twitchy movement)
 }
 
 export const DEFAULTS: Settings = {
   windowRes: 'auto', renderScale: 1, grain: 0.45, bloom: true, post: true, assist: true, skin: 'hero-sheet', accent: false,
   master: 0.8, sfx: 0.7, voice: 0.9, ttsOn: true,
   micId: 'default', speakerId: 'default',
-  shake: 0.7, chatty: 0.6, brain: 'auto',
+  shake: 0.7, chatty: 0.6, brain: 'auto', stickDeadzone: 0.3, deadzoneType: 'radial', moveSmooth: 0.35,
 };
 
 const KEY = 'wox.settings.v2';

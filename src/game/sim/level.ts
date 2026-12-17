@@ -175,8 +175,8 @@ export class Level {
   private stepBridge(a: Actions) {
     const d = this.def.bridge; const b = this.boy; const br = this.bridge;
     if (br.state === 'idle') {
-      const atPlate = Math.abs(b.pos.x - d.plateX) < 1.4 && b.onGround;
-      if (this.marrow.holding && atPlate && a.interactHeld && !b.dead) { br.hold += DT; if (br.hold >= 1.4) { br.state = 'extending'; br.t = 0; this.events.push({ t: 'bridge', state: 'extending' }); } } else br.hold = Math.max(0, br.hold - DT * 2);
+      const atPlate = Math.abs(b.pos.x - d.plateX) < 2.4 && (b.onGround || Math.abs(b.vy) < 1.5);   // forgiving: a wobble or a hop does not drop the lever
+      if (this.marrow.holding && atPlate && a.interactHeld && !b.dead) { br.hold += DT; if (br.hold >= 1.0) { br.state = 'extending'; br.t = 0; this.events.push({ t: 'bridge', state: 'extending' }); } } else br.hold = Math.max(0, br.hold - DT * 0.6);
     } else if (br.state === 'extending') { br.t += DT; br.frac = clamp(br.t / 1.6, 0, 1); if (br.frac >= 1) { br.state = 'open'; br.t = 0; this.flags.bridgeOpen = true; this.allies.marrow = this.marrow.trust >= 60; this.makeBridgeBody(); this.events.push({ t: 'bridge', state: 'open' }); } }
     else if (br.state === 'open') { br.frac = 1; }
   }

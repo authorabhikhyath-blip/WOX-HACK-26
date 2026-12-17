@@ -135,6 +135,7 @@ export class Game {
   private promptText(): string | null {
     const L = this.level; const b = L.boy; if (b.dead || dialogue.active) return null; const bx = b.pos.x; const c = this.controls;
     if (!L.flags.gateOpen && bx > 85 && bx < 92) { let near = false; L.def.gate.masks.forEach((mx) => { if (Math.abs(bx - mx) < 0.9) near = true; }); if (near) return `[${c.glyph('interact')}] touch the mask`; }
+    { const d = L.def.bridge; if (!L.flags.bridgeOpen && !L.marrow.failed && Math.abs(bx - d.plateX) < 3) return L.marrow.holding ? `HOLD [${c.glyph('interact')}] on the lever (${Math.round(Math.min(1, L.bridge.hold / 1.0) * 100)}%)` : 'Marrow will not hold his lever yet. Speak to him from the ledge'; }
     const id = this.nearestNpc(); if (id) return `[${c.glyph('talk')}] speak to ${cards[id].name}`;
     return null;
   }
@@ -195,7 +196,7 @@ export class Game {
     const L = this.level; const b = L.boy; Object.assign(this.story.flags, L.flags);
     if (L.needsRespawn && !this.respawning && this.mode === 'play') { this.respawning = true; this.menus.blackout(true, this.whisper()); if (this.lastDeath) this.prevDeathX = this.lastDeath.x; window.setTimeout(() => { this.story.idle += L.idleT; const next = new Level(def, L.snapshot(), this.story.flags, settings.assist ? this.assist : 0); this.level = next; this.cam.x = next.boy.pos.x; this.acc = 0; this.menus.blackout(false); this.respawning = false; }, 1500); }
     // camera: soft follow + lookahead; during a conversation it frames both speakers and pushes in slightly
-    const tgt = b.dead && L.ragdoll[0] ? L.ragdoll[0].body.getPosition() : b.pos; let look = b.dead ? 0 : b.facing * 2.6 + b.vx * 0.12; let zt = 1; for (const z of def.zoom) { if (tgt.x >= z.x) zt = z.z; } if (L.boss.active || L.boss.intro) zt = 0.72;
+    const tgt = b.dead && L.ragdoll[0] ? L.ragdoll[0].body.getPosition() : (b.prevX === 0 && b.prevY === 0 ? b.pos : b.lerpPos(Math.min(1, this.acc / STEP))); let look = b.dead ? 0 : b.facing * 2.6 + b.vx * 0.12; let zt = 1; for (const z of def.zoom) { if (tgt.x >= z.x) zt = z.z; } if (L.boss.active || L.boss.intro) zt = 0.72;
     let camTargetX = tgt.x + look;
     if (this.talkingId && !b.dead) { const n = def.npcs.find((q) => q.id === this.talkingId); if (n && Math.abs(n.x - b.pos.x) < 16) { camTargetX = (b.pos.x + n.x) / 2; zt *= 1.1; } }
     this.lastZoom += (zt - this.lastZoom) * Math.min(1, dt * 1.4); this.punch *= Math.max(0, 1 - dt * 7);

@@ -38,4 +38,12 @@ const stepEv = (L: Level, a: Partial<Actions>) => { L.step({ ...base(), ...a });
   const d = severance.hourglass!; const L = mk(); L.boy.body.setPosition(new Vec2(d.x0 + 1.5, severance.ground[2].pts[0][1] - 0.7)); const hp0 = L.boy.hp; step(L, 30); ok(L.boy.hp === hp0, 'ground lane is safe at the start');
   step(L, Math.round((d.period + 0.2) * 60)); ok(L.boy.hp < hp0, 'ground lane turns lethal after the flip');
 }
+{ // lever: holding E near the plate works even if you drift or hop a little; releasing for a moment does not reset progress
+  const d = severance.bridge; const L = mk(); L.boy.body.setPosition(new Vec2(d.plateX - 1.9, severance.ground[1].pts[0][1] - 0.7)); step(L, 30); L.flags.metMarrow = true; L.setMarrowTrust(75);
+  step(L, 30, { interactHeld: true }); step(L, 10); const h = L.bridge.hold; ok(h > 0.2, `progress survives a short release (${h.toFixed(2)})`); step(L, 90, { interactHeld: true, x: 0 });
+  ok(L.bridge.state === 'extending' || L.bridge.state === 'open', `bridge extends after about a second of holding (${L.bridge.state})`);
+}
+{ // no jitter at rest: standing still keeps velocity exactly zero
+  const L = mk(); step(L, 60, { x: 1 }); step(L, 90); ok(Math.abs(L.boy.vx) < 0.01, `rests at zero velocity (${L.boy.vx.toFixed(3)})`);
+}
 console.log(`${pass} passed, ${fail} failed`); if (fail) process.exit(1);

@@ -144,6 +144,7 @@ export class Boy {
     if (this.throwT > 0 && ground) target *= 0.3;
     if (this.atk === 'sprint' && this.swingT > 0 && !locked) target = this.facing * TUNE.atk.sprint.lunge * Math.min(1, (this.swingT / this.atkTotal) * 1.7);   // the lunge slides, it does not stop dead
     const braking = Math.abs(target) < Math.abs(v.x) || target * v.x < 0; const acc = ground ? (braking ? TUNE.brake : TUNE.accelGround) : (braking ? TUNE.accelAir * 1.4 : TUNE.accelAir);
+    if (target === 0 && Math.abs(v.x) < 0.3 && ground && !locked) b.setLinearVelocity(new Vec2(0, v.y));   // velocity dead zone: no creeping or jitter at rest
     const f = m * clamp((target - v.x) / DT, -acc, acc);
     b.applyForceToCenter(new Vec2(f, 0), true);
     if (a.x !== 0 && !this.grabJoint && !locked && this.swingT <= 0) this.facing = a.x > 0 ? 1 : -1;

@@ -1,5 +1,6 @@
 // Unified action layer: keyboard + mouse + gamepad -> one set of actions.
 // Game code never reads raw keys; this is also where rebinding would live.
+import { settings } from '../settings';
 export type Device = 'kb' | 'pad';
 export interface Actions {
   x: number;                 // -1..1 horizontal move
@@ -32,7 +33,7 @@ export class Controls {
   private down = new Set<string>();
   private pressed = new Set<string>();
   private prevPad: boolean[] = [];
-  private prevJump = false; private prevHop = false;
+  private smx = 0; private prevJump = false; private prevHop = false;
   private mouse = { x: 0, y: 0, active: false, click: false, rclick: false };
   private clientToGame: (cx: number, cy: number) => { x: number; y: number };
   enabled = true;
@@ -82,8 +83,10 @@ export class Controls {
     if (gp) {
       const b = gp.buttons.map((v) => v.pressed);
       const edge = (i: number) => b[i] && !this.prevPad[i];
-      let ax = gp.axes[0] ?? 0;
-      if (Math.abs(ax) < DEADZONE) ax = 0;
+      let ax = gp.axes[0] ?? 0; const ay0 = gp.axes[1] ?? 0; const dz = Math.min(0.6, Math.max(0, settings.stickDeadzone ?? DEADZONE));
+      if (settings.deadzoneType === 'radial') { const m = Math.hypot(ax, ay0); ax = m < dz ? 0 : ax * ((m - dz) / (1 - dz)) / m; }      // radial: circular dead area, smooth ramp from the edge
+      else if (settings.deadzoneType === 'axial') { ax = Math.abs(ax) < dz ? 0 : Math.sign(ax) * ((Math.abs(ax) - dz) / (1 - dz)); }   // axial: each axis on its own
+      else if (Math.abs(ax) < 0.05) ax = 0;
       const dx = (b[15] ? 1 : 0) - (b[14] ? 1 : 0);
       const padX = dx !== 0 ? dx : ax;
       const padJump = b[0]; hopHeld = hopHeld || padJump; up = up || b[12] || (gp.axes[1] ?? 0) < -0.6;
@@ -97,6 +100,7 @@ export class Controls {
       command = command || edge(4); pause = pause || edge(9); insp = insp || edge(8);
       this.prevPad = b;
     }
+    { const k = 1 - 0.8 * Math.min(1, Math.max(0, settings.moveSmooth ?? 0)); this.smx += (x - this.smx) * k; if (x === 0 && Math.abs(this.smx) < 0.08) this.smx = 0; if (Math.abs(x - this.smx) < 0.02) this.smx = x; x = this.smx; }   // short input ramp: no frame-to-frame twitch
     const a: Actions = {
       x, down, up, jumpHeld, hop: hopHeld && !this.prevHop, interactHeld, grabHeld: grab, throwPressed: thr, aimStick,
       jumpPressed: jumpHeld && !this.prevJump, jumpReleased: !jumpHeld && this.prevJump,

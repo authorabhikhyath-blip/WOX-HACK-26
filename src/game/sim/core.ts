@@ -8,7 +8,7 @@ export const CAT = { WORLD: 1, BOY: 2, PROP: 4, ENEMY: 8, ROPE: 16, RAG: 32, SEN
 
 /** Data tuning in one place: tweak feel here. */
 export const TUNE = {
-  runSpeed: 4.7, accelGround: 95, accelAir: 40, brake: 130, jump: 9.4, jumpCut: 0.38, coyote: 0.13, buffer: 0.15,
+  runSpeed: 4.5, accelGround: 72, accelAir: 32, brake: 100, jump: 9.4, jumpCut: 0.38, coyote: 0.13, buffer: 0.15,
   hangGravity: 0.6, fallGravity: 1.5, grabSpeed: 0.42, pumpForce: 10,
   boyW: 0.44, boyH: 1.28,
   swingWindup: 0.16, swingActive: 0.14, swingRecover: 0.32, swingReach: 1.75,

@@ -16,7 +16,11 @@
 | Pause, NPC Brain Inspector, hit boxes | Esc, F2, F4 | Start, Back | |
 
 ## Movement feel
-Run 4.7 m/s with 95 m/s² acceleration and a 130 m/s² brake (turn-arounds snap instead of sliding), air control 40, jump buffer 0.15 s, coyote time 0.13 s, jump cut 0.38, fall gravity x1.5, light attack wind-up 0.09 s and 60 % walk speed while swinging. Render interpolation blends the last two 60 Hz steps, so it stays smooth on 120/144 Hz screens. Run and sprint frames are synced to ground speed (no foot sliding), skin textures use mipmaps and pixel-snapped placement for a sharper image.
+Tuned calmer after playtest: run 4.5 m/s, acceleration 72, brake 100, air 32. **Settings > Gameplay**: *Movement smoothing* (short input ramp), *Stick dead zone* (0 to 0.6) and *Dead zone type* (Radial, Axial, Off). A velocity dead zone zeroes tiny speeds at rest so the hero never creeps or jitters. The camera and hero now use the same interpolated position, which removes the relative shake.
+
+**Lever (Weight of Trust):** stand within about 2.4 m of the plate and hold E (Y on a controller) for 1 s while Marrow holds his lever. Progress drains slowly if you let go, a prompt shows the percentage, and if Marrow's trust is below 60 the prompt tells you to speak to him first.
+
+Older values: Run 4.7 m/s with 95 m/s² acceleration and a 130 m/s² brake (turn-arounds snap instead of sliding), air control 40, jump buffer 0.15 s, coyote time 0.13 s, jump cut 0.38, fall gravity x1.5, light attack wind-up 0.09 s and 60 % walk speed while swinging. Render interpolation blends the last two 60 Hz steps, so it stays smooth on 120/144 Hz screens. Run and sprint frames are synced to ground speed (no foot sliding), skin textures use mipmaps and pixel-snapped placement for a sharper image.
 
 ## Stamina
 One shared pool of 100. It starts refilling 0.55 s after you last spent any. Run it to zero and you are **winded**: no sprint, attack or dash until it recovers to 30. The bar appears under LIFE only when it is not full, flashes white when an action is refused, and a hint explains it the first time you get low. Adaptive help (after repeated deaths) refills faster.

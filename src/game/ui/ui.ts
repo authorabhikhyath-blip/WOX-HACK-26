@@ -251,6 +251,9 @@ export class Menus {
       <div class="row"><label>Input device (mic)</label><select data-nav id="s-in"><option value="default">System default</option></select></div>
       <div class="row"><label></label><button class="btn" data-nav id="s-unlock">Show device names</button><button class="btn" data-nav id="s-test">Test</button></div><p class="hint" id="s-note"></p>
       <h2>Gameplay &amp; AI</h2>${rng('shake', 'Screen shake')}
+      <div class="row"><label>Movement smoothing</label><input data-nav type="range" min="0" max="1" step="0.05" data-k="moveSmooth"></div>
+      <div class="row"><label>Stick dead zone</label><input data-nav type="range" min="0" max="0.6" step="0.02" data-k="stickDeadzone"></div>
+      <div class="row"><label>Dead zone type</label><select data-nav data-k="deadzoneType"><option value="radial">Radial (recommended)</option><option value="axial">Axial</option><option value="off">Off</option></select></div>
       <div class="row"><label>Adaptive help after deaths</label><input data-nav type="checkbox" data-k="assist"></div>
       <div class="row"><label>NPC brain</label><select data-nav data-k="brain"><option value="auto">Auto (cloud → offline)</option><option value="cloud">Cloud only</option><option value="offline">Offline</option></select></div>
       <div class="col" style="margin-top:14px"><button class="btn" data-nav data-back>Back</button></div>`);

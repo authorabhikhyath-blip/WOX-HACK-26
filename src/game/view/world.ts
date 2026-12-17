@@ -180,7 +180,7 @@ export class WorldView {
     if (L.bridge.state === 'collapsed') { g.moveTo(br.x0, bY).lineTo(br.x0 + 0.6, bY + 9).stroke({ width: 0.06, color: 0x000000 }); g.moveTo(br.x1, bY).lineTo(br.x1 - 0.6, bY + 11).stroke({ width: 0.06, color: 0x000000 }); }
     // pressure plates / levers
     for (const [px2, on] of [[br.plateX, L.marrow.holding], [br.marrowX - 1.4, L.marrow.holding]] as const) { g.rect(px2 - 0.6, bY - 0.12, 1.2, 0.12).fill(0x000000); g.rect(px2 - 0.45, bY - 0.18, 0.9, 0.06).fill({ color: on ? this.accent : 0xcfcfcf, alpha: on ? 0.95 : 0.55 }); if (!L.flags.bridgeOpen) this.glowAt(gi++, px2, bY - 0.3, on ? 4 : 2, on ? 0.7 : 0.3); }
-    if (L.bridge.hold > 0 && L.bridge.state === 'idle') g.rect(br.plateX - 0.6, bY - 0.5, 1.2 * Math.min(1, L.bridge.hold / 1.4), 0.08).fill(0xffffff);
+    if (L.bridge.hold > 0 && L.bridge.state === 'idle') { const hf = Math.min(1, L.bridge.hold / 1.0); g.rect(br.plateX - 0.8, bY - 0.62, 1.6, 0.12).fill({ color: 0x000000, alpha: 0.7 }); g.rect(br.plateX - 0.76, bY - 0.58, 1.52 * hf, 0.04).fill(0xffffff); }
     // --- masks of the Mirror Gate
     const gt = L.def.gate; const gY = L.def.ground[1].pts[0][1]; const fade = L.flags.gateOpen ? 0.25 : 1;
     gt.masks.forEach((mx, i) => { g.ellipse(mx, gY - 3.6, 0.52, 0.72).fill({ color: 0xe6e6e6, alpha: fade }); g.ellipse(mx - 0.17, gY - 3.7, 0.09, 0.04).fill({ color: 0x000000, alpha: 0.7 * fade }); g.ellipse(mx + 0.17, gY - 3.7, 0.09, 0.04).fill({ color: 0x000000, alpha: 0.7 * fade }); if (!L.flags.gateOpen && Math.abs(L.boy.pos.x - mx) < 0.9) this.glowAt(gi++, mx, gY - 3.6, 3.2, 0.5); void i; });
