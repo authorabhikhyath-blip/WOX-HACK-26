@@ -27,9 +27,10 @@ export class Level {
   allies = { vane: false, marrow: false, sera: false };
   boss = { active: false, started: false, intro: false, shield: 8, shieldMax: 8, seal: 3, waveT: 2.5, done: false, arbiter: false, flash: 0 };
   windActive = false; windT = 0; ended = false; needsRespawn = false; deadTimer = 0; pendingBreak: Shard[] = []; deathCause = ''; checkpointSnap: Snapshot;
-  swingsLanded = 0; ragdoll: { body: planck.Body; w: number; h: number; kind: 'head' | 'box' }[] = []; deathPos = new Vec2(0, 0);
+  echoes: { id: string; x: number; y: number; taken: boolean }[] = []; assist = 0; swingsLanded = 0; ragdoll: { body: planck.Body; w: number; h: number; kind: 'head' | 'box' }[] = []; deathPos = new Vec2(0, 0);
 
-  constructor(public def: LevelDef, snap: Snapshot = freshSnapshot(), flags: Flags = {}) {
+  constructor(public def: LevelDef, snap: Snapshot = freshSnapshot(), flags: Flags = {}, assist = 0) {
+    this.assist = assist;
     this.flags = { ...flags }; this.checkpointSnap = JSON.parse(JSON.stringify(snap)); this.lantern = snap.lantern;
     snap.killed.forEach((k) => this.killed.add(k)); this.maskCorrect = typeof flags.maskCorrect === 'number' ? flags.maskCorrect : 1; this.flags.maskCorrect = this.maskCorrect;
     const w = this.world;
@@ -38,13 +39,14 @@ export class Level {
     for (const s of def.shards) { if (s.group === 'alt' && !this.flags.marrowFail) { this.shards.push({ ...s, body: null, state: 'gone', t: 0, fall: 0 }); continue; } this.shards.push({ ...s, body: this.makeShard(s.x, s.y, s.w), state: 'solid', t: 0, fall: 0 }); }
     for (const b of def.bells) this.bells.push({ ...b, ang: 0, px: b.x, py: b.y + b.len, lastSign: 0 });
     for (const s of def.stalkers) if (!this.killed.has(s.id)) this.stalkers.push(this.makeStalker(s.id, s.x, s.range));
+    const taken = new Set<string>(String(flags.echoes ?? '').split(',').filter(Boolean)); this.echoes = def.echoes.map((e) => ({ id: e.id, x: e.x, y: e.y ?? this.groundYAt(def, e.x) - 1.15, taken: taken.has(e.id) }));
     this.lanternLit = def.lanterns.map((_, i) => i <= snap.lantern);
     this.gateBody = w.createBody({ type: 'static', position: new Vec2(def.gate.x, def.ground[1].pts[0][1] - 4.5) }); this.gateBody.createFixture({ shape: new planck.Box(0.6, 4.6), filterCategoryBits: CAT.WORLD, filterMaskBits: 0xffff, userData: { kind: 'gate' } });
     if (this.flags.gateOpen) { this.gateOpening = true; this.gateOpen = 9; this.gateBody.setPosition(new Vec2(def.gate.x, -50)); }
     this.bridge.state = this.flags.bridgeOpen ? 'open' : this.flags.marrowFail ? 'collapsed' : 'idle'; if (this.bridge.state === 'open') { this.bridge.frac = 1; this.makeBridgeBody(); }
     this.marrow.failed = !!this.flags.marrowFail;
     const lx = def.lanterns[snap.lantern].x; const sp = snap.lantern === 0 ? def.spawn : [lx + 1.2, def.ground[0].pts[0][1] - 0.7];
-    this.boy = new Boy(w, sp[0], sp[1]); this.boy.hasBlade = snap.hasBlade || !!this.flags.hasBlade; this.boy.maxHp = snap.maxHp; this.boy.hp = snap.maxHp;
+    this.boy = new Boy(w, sp[0], sp[1]); this.boy.dmgScale = 1 - 0.12 * assist; this.boy.hasBlade = snap.hasBlade || !!this.flags.hasBlade; this.boy.maxHp = snap.maxHp; this.boy.hp = snap.maxHp;
     this.wallX = snap.lantern === 0 ? def.wall.startX : Math.max(def.wall.startX, lx - 26);
     this.boss.seal = typeof flags.sealLeft === 'number' ? flags.sealLeft : 3; this.boss.started = !!this.flags.bossStarted; this.boss.active = false;
     w.on('begin-contact', (c) => this.contact(c, true)); w.on('end-contact', (c) => this.contact(c, false));
@@ -108,7 +110,7 @@ export class Level {
     this.world.step(DT, 8, 3);
     for (const s of this.pendingBreak.splice(0)) { if (s.body) { this.world.destroyBody(s.body); s.body = null; } }
     if (b.dead && !this.ragdoll.length) this.spawnRagdoll();
-    if (b.dead) { this.deadTimer += DT; if (this.deadTimer > 1.5) this.needsRespawn = true; }
+    if (b.dead) { this.deadTimer += DT; if (this.deadTimer > 1.0) this.needsRespawn = true; }
     if (!b.dead && b.pos.y > this.def.killY) b.damage(0, b.pos.x, true, 'fall');
     this.events.push(...b.events); b.events = []; if (this.shake > 0) this.shake = Math.max(0, this.shake - DT);
     this.zoneNow();
@@ -120,7 +122,7 @@ export class Level {
     const b = this.boy; if (b.dead || this.ended) return;
     const base = [...this.def.wall.speeds].reverse().find((s) => b.pos.x >= s.x)!.v;
     const moving = Math.abs(b.vx) > 0.8 || !b.onGround; this.idleT = moving ? 0 : this.idleT + DT; void a;
-    let v = base * (this.idleT > 1.4 ? 1.9 : 1) * (this.wallBoost > 0 ? 1.8 : 1) * (this.allies.marrow && this.boss.active ? 0.4 : 1);
+    let v = base * (1 - 0.1 * this.assist) * (this.idleT > 1.4 ? 1.9 : 1) * (this.wallBoost > 0 ? 1.8 : 1) * (this.allies.marrow && this.boss.active ? 0.4 : 1);
     if (this.wallBoost > 0) this.wallBoost -= DT;
     const gap = b.pos.x - this.wallX;
     if (this.inDialogue) v = gap < 11 ? 0 : v * 0.6;      // pressure never fully disappears, but chats can't be unfair
@@ -180,6 +182,7 @@ export class Level {
   // ------------------------------------------------------------------ pickups
   private stepPickups() {
     const b = this.boy; const p = b.pos;
+    for (const e of this.echoes) if (!e.taken && Math.abs(p.x - e.x) < 1.1 && Math.abs(p.y - e.y) < 1.7 && !b.dead) { e.taken = true; const list = String(this.flags.echoes ?? '').split(',').filter(Boolean); list.push(e.id); this.flags.echoes = list.join(','); this.events.push({ t: 'echo', id: e.id }); }
     if (!b.hasBlade && !this.bladePicked && Math.abs(p.x - this.def.blade.x) < 1.2) { this.bladePicked = true; b.hasBlade = true; this.flags.hasBlade = true; this.events.push({ t: 'pickup', what: 'blade' }); }
     this.def.lanterns.forEach((l, i) => {
       if (Math.abs(l.x - p.x) < 2 && !b.dead) { if (i > this.lantern) this.lightLantern(i); else if (i === this.lantern && b.hp < b.maxHp) b.setHp(b.hp + DT * 60); }

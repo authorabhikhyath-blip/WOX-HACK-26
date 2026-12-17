@@ -6,6 +6,9 @@ export interface Settings {
   renderScale: number;      // 0.5..1 internal resolution (performance)
   grain: number;            // 0..1 film grain
   bloom: boolean;
+  assist: boolean;          // adaptive help after repeated deaths (autonomy: can be turned off)
+  skin: string;             // character art style id ('procedural' = built-in silhouette)
+  post: boolean;            // advanced shader effects (godrays, glitch, shockwave, zoom blur)
   accent: boolean;          // story-doc red accent (ribbon, danger, portal). Default OFF = strict black & white
   master: number; sfx: number; voice: number;
   ttsOn: boolean;
@@ -16,7 +19,7 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
-  windowRes: 'auto', renderScale: 1, grain: 0.45, bloom: true, accent: false,
+  windowRes: 'auto', renderScale: 1, grain: 0.45, bloom: true, post: true, assist: true, skin: 'procedural', accent: false,
   master: 0.8, sfx: 0.7, voice: 0.9, ttsOn: true,
   micId: 'default', speakerId: 'default',
   shake: 0.7, chatty: 0.6, brain: 'auto',

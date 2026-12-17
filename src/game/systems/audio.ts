@@ -50,7 +50,7 @@ export function setHeartbeat(bpm: number) {
   beat(); hbTimer = window.setInterval(beat, (60 / bpm) * 1000);
 }
 
-export const sfx = {
+const raw = {
   jump: () => burst(0.12, 0.12, 700, 0.8, 'bandpass', 0, 1800),
   land: (v = 6) => { burst(0.11, Math.min(0.3, 0.08 + v * 0.012), 180, 0.7, 'lowpass'); tone(70, 0.1, 'sine', 0.15, 45); },
   step: () => burst(0.05, 0.05 + Math.random() * 0.03, 500 + Math.random() * 300, 1, 'bandpass'),
@@ -77,3 +77,25 @@ export const sfx = {
   bridge: () => { burst(1.6, 0.16, 120, 0.7, 'lowpass', 0, 200); },
   blip: (pitch: number) => tone(pitch * (0.92 + Math.random() * 0.16), 0.05, 'triangle', 0.05),
 };
+
+// ---- optional sample layer: drop CC0 sounds into public/audio/ and list them in public/audio/manifest.json:
+//      { "hit": ["hit1.wav", "hit2.ogg"], "chime": ["bell.mp3"], ... }  (keys = the sfx names above). Missing keys keep the synth sound.
+const samples = new Map<string, AudioBuffer[]>(); let sampleLoad: Promise<void> | null = null;
+export function loadSamples(): Promise<void> {
+  if (sampleLoad) return sampleLoad;
+  sampleLoad = (async () => {
+    try {
+      const r = await fetch('/audio/manifest.json', { cache: 'no-store' }); if (!r.ok) return; const m = (await r.json()) as Record<string, string[]>; const c = audioCtx();
+      await Promise.all(Object.entries(m).map(async ([k, files]) => { if (k.startsWith('_')) return; const bufs: AudioBuffer[] = []; for (const f of files) { try { const ab = await (await fetch(`/audio/${f}`)).arrayBuffer(); bufs.push(await c.decodeAudioData(ab)); } catch { /* skip a bad file */ } } if (bufs.length) samples.set(k, bufs); }));
+      if (samples.size) console.info('[audio] loaded sample overrides:', [...samples.keys()].join(', '));
+    } catch { /* no manifest: synth only */ }
+  })();
+  return sampleLoad;
+}
+function playSample(name: string, vol = 1): boolean {
+  const b = samples.get(name); if (!b) return false; const c = audioCtx(); const s = c.createBufferSource(); s.buffer = b[Math.floor(Math.random() * b.length)];
+  s.playbackRate.value = 0.93 + Math.random() * 0.14;           // pitch variance: repeated sounds never habituate into noise
+  const g = c.createGain(); g.gain.value = vol * settings.sfx * (0.85 + Math.random() * 0.3); s.connect(g); g.connect(master!); s.start(); return true;
+}
+type Raw = typeof raw;
+export const sfx = Object.fromEntries(Object.entries(raw).map(([k, fn]) => [k, (...a: unknown[]) => { if (k !== 'blip' && playSample(k)) return; (fn as (...x: unknown[]) => void)(...a); }])) as Raw;

@@ -1,7 +1,12 @@
 import { Application, Container, Graphics, Sprite, TilingSprite, NoiseFilter, ColorMatrixFilter } from 'pixi.js';
 import { buildBackdrop, Backdrop, makeGlow, makeVignette, makeBeam, rng } from './art';
-import { drawFigure, drawEyes } from './rig';
+import { drawFigure, drawEyes, NullG, type Skel } from './rig';
+import { Skin } from './skin';
 import { Fx, Spring } from './fx';
+import { GodrayFilter } from 'pixi-filters/godray';
+import { GlitchFilter } from 'pixi-filters/glitch';
+import { ShockwaveFilter } from 'pixi-filters/shockwave';
+import { ZoomBlurFilter } from 'pixi-filters/zoom-blur';
 import type { SimEvent } from '../sim/core';
 import type { Level } from '../sim/level';
 import type { LevelDef } from '../levels/types';
@@ -17,11 +22,12 @@ export class WorldView {
   root = new Container(); world = new Container(); stat = new Graphics(); dyn = new Graphics(); glowLayer = new Container(); beams = new Container();
   sky!: Sprite; far!: TilingSprite; mid!: TilingSprite; fogA!: TilingSprite; fogB!: TilingSprite; fg!: TilingSprite; hang!: TilingSprite; vignette!: Sprite;
   glow = makeGlow(); beamTex = makeBeam(); glows: Sprite[] = []; backdrop?: Backdrop; W = 0; H = 0; S = 1; t = 0; noise = new NoiseFilter({ noise: 0.25, seed: 1 }); grey = new ColorMatrixFilter();
-  accent = 0xffffff; lightLevel = 1; fx = new Fx(); heroG = new Graphics(); squash = new Spring(0, 220, 14); speedS = new Spring(0, 90, 15); leanS = new Spring(0, 80, 12); crouchS = new Spring(0, 70, 13); slash = { t: 99, facing: 1 as 1 | -1, x: 0, y: 0 }; trail: { x: number; y: number; f: 1 | -1; t: number }[] = []; wakeT = 0;
+  wallG = new Graphics(); god = new GodrayFilter({ angle: 28, gain: 0.38, lacunarity: 2.5, alpha: 0.26, parallel: true }); glitch = new GlitchFilter({ slices: 14, offset: 22, direction: 0, fillMode: 2, average: false }); shock = new ShockwaveFilter({ speed: 520, amplitude: 26, wavelength: 170, brightness: 1.15, radius: -1 }); zoomBlur = new ZoomBlurFilter({ strength: 0.12, innerRadius: 70, radius: -1 }); shockT = -1; zoomT = 0; glitchT = 0; curS = 1; zoomOn = false;
+  skin = new Skin(); accent = 0xffffff; lightLevel = 1; fx = new Fx(); heroG = new Graphics(); squash = new Spring(0, 220, 14); speedS = new Spring(0, 90, 15); leanS = new Spring(0, 80, 12); crouchS = new Spring(0, 70, 13); slash = { t: 99, facing: 1 as 1 | -1, x: 0, y: 0 }; trail: { x: number; y: number; f: 1 | -1; t: number }[] = []; wakeT = 0;
 
   constructor(public app: Application, public def: LevelDef) {
     this.root.addChild(this.world);
-    this.world.addChild(this.stat, this.dyn, this.heroG, this.glowLayer);
+    this.world.addChild(this.stat, this.dyn, this.heroG, this.skin.root, this.wallG, this.glowLayer);
     this.grey.matrix = [0.299, 0.587, 0.114, 0, 0, 0.299, 0.587, 0.114, 0, 0, 0.299, 0.587, 0.114, 0, 0, 0, 0, 0, 1, 0];
     this.buildStatic();
   }
@@ -39,7 +45,11 @@ export class WorldView {
     st.addChild(this.sky, this.far, this.mid, this.fogA, this.root, this.fogB, this.fg, this.hang, this.beams, this.vignette);
     this.applyFilters();
   }
-  applyFilters() { this.accent = settings.accent ? 0xd21f1f : 0xffffff; this.app.stage.filters = settings.accent ? [this.noise] : [this.noise, this.grey]; }
+  applyFilters() {
+    this.accent = settings.accent ? 0xd21f1f : 0xffffff; const base = settings.accent ? [this.noise] : [this.noise, this.grey];
+    this.app.stage.filters = settings.post && this.zoomOn ? [this.zoomBlur, ...base] : base;
+    if (this.mid) this.mid.filters = settings.post ? [this.god] : null; this.wallG.filters = settings.post ? [this.glitch] : null; if (!settings.post) this.root.filters = null;
+  }
 
   // ------------------------------------------------------------------ static scenery (built once per level definition)
   private buildStatic() {
@@ -86,20 +96,24 @@ export class WorldView {
       case 'land': if (e.v > 2) { this.fx.dust(gx, gy, Math.min(10, 3 + Math.floor(e.v * 0.6)), 0, 1 + Math.min(1, e.v / 12)); this.squash.kick(Math.min(7, e.v * 0.55)); } break;
       case 'jump': this.fx.dust(gx, gy, 4, -b.facing * 0.4, 0.8); this.squash.kick(-3.2); break;
       case 'step': this.fx.dust(gx - b.facing * 0.15, gy, 1, -b.facing * 0.3, 0.5); break;
-      case 'dash': this.fx.streak(gx, gy - 0.1, b.facing); this.fx.dust(gx, gy, 5, -b.facing, 1.2); this.squash.kick(-4); break;
+      case 'dash': this.zoomT = 0.2; this.fx.streak(gx, gy - 0.1, b.facing); this.fx.dust(gx, gy, 5, -b.facing, 1.2); this.squash.kick(-4); break;
       case 'hit': if (e.x !== undefined) this.fx.sparks(e.x, e.y ?? gy - 0.6, b.facing, 10); break;
       case 'kill': if (e.x !== undefined) { this.fx.sparks(e.x, e.y ?? gy - 0.6, b.facing, 14); this.fx.ash(e.x, (e.y ?? gy) + 0.3, 14); } break;
       case 'die': this.fx.ash(b.pos.x, b.pos.y + 0.2, 34); this.fx.ring(b.pos.x, b.pos.y - 0.4, 2.6); break;
       case 'hurt': this.squash.kick(5); this.fx.sparks(b.pos.x, b.pos.y - 0.3, -b.facing, 6); break;
       case 'lantern': { const ln = L.def.lanterns[L.lantern]; this.fx.ring(ln.x, L.def.ground[0].pts[0][1] - 3.2, 5); this.fx.ring(ln.x, L.def.ground[0].pts[0][1] - 3.2, 3); break; }
-      case 'sealHit': this.fx.ring(L.def.boss.sealX, L.def.ground[0].pts[0][1] - 4.5, 6); this.fx.sparks(L.def.boss.sealX, L.def.ground[0].pts[0][1] - 2, -1, 18); break;
+      case 'sealHit': this.shockT = 0; this.shockAt = { x: L.def.boss.sealX, y: L.def.ground[0].pts[0][1] - 4.5 }; this.fx.ring(L.def.boss.sealX, L.def.ground[0].pts[0][1] - 4.5, 6); this.fx.sparks(L.def.boss.sealX, L.def.ground[0].pts[0][1] - 2, -1, 18); break;
       case 'shatter': this.fx.dust(b.pos.x, gy + 0.2, 12, 0, 1.6); break;
       case 'swing': this.slash = { t: 0, facing: b.facing, x: 0, y: 0 }; break;
+      case 'echo': { const ec = L.echoes.find((q) => q.id === e.id); if (ec) { this.fx.ring(ec.x, ec.y, 3); this.fx.sparks(ec.x, ec.y, 1, 10); } break; }
       case 'pickup': this.fx.ring(b.pos.x, b.pos.y - 0.3, 2.4); break;
       case 'bridge': if (e.state === 'open') this.fx.dust(L.def.bridge.x1, gy, 14, 0, 1.5); break;
       case 'rubble': this.fx.dust(b.pos.x + (Math.random() - 0.5) * 3, gy, 8, 0, 1.4); break;
     }
   }
+  heroState(b: Level['boy']): string { if (b.hurtT > 0) return 'hurt'; if (b.dashT > 0) return 'dash'; if (b.swingProgress() >= 0) return 'slash'; if (b.crouching) return 'crouch'; if (!b.onGround) return b.vy < 0 ? 'jump' : 'fall'; return Math.abs(b.vx) > 0.4 ? 'run' : 'idle'; }
+  async setSkin(id: string) { const ok = await this.skin.select(id); if (!ok && id !== 'procedural') await this.skin.select('procedural'); return ok; }
+  shockAt = { x: 0, y: 0 };
   wake() { this.crouchS.x = 1.7; this.crouchS.v = 0; this.leanS.x = -0.5; this.wakeT = this.t + 1.6; }
 
   // ------------------------------------------------------------------ per-frame update
@@ -107,6 +121,11 @@ export class WorldView {
     this.t += dt; const t = this.t; const W = this.W, H = this.H; const S = this.S * cam.zoom; const g = this.dyn; g.clear(); let gi = 0; this.glows.forEach((s) => (s.visible = false));
     const sx = Math.round((Math.random() - 0.5) * cam.shake * this.S * 0.3), sy = Math.round((Math.random() - 0.5) * cam.shake * this.S * 0.3);
     this.world.scale.set(S); this.world.position.set(Math.round(W / 2 - cam.x * S) + sx, Math.round(H / 2 - cam.y * S) + sy);
+    this.curS = S; if (settings.post) {
+      this.god.time += dt * 0.25;
+      if (this.shockT >= 0) { this.shockT += dt; this.shock.time = this.shockT; this.shock.center = { x: this.world.x + this.shockAt.x * S, y: this.world.y + this.shockAt.y * S }; this.root.filters = [this.shock]; if (this.shockT > 1.1) { this.shockT = -1; this.root.filters = null; } }
+      const zOn = this.zoomT > 0; if (zOn) { this.zoomT -= dt; this.zoomBlur.strength = 0.11 * Math.max(0, this.zoomT / 0.2); this.zoomBlur.center = { x: this.world.x + L.boy.pos.x * S, y: this.world.y + (L.boy.pos.y - 0.5) * S }; } if (zOn !== this.zoomOn) { this.zoomOn = zOn; this.applyFilters(); }
+    }
     // parallax
     const px = cam.x * this.S; this.far.tilePosition.x = -px * 0.12; this.mid.tilePosition.x = -px * 0.3; this.fogA.tilePosition.x = -px * 0.45 + t * 6; this.fogB.tilePosition.x = -px * 1.15 - t * 12; this.fg.tilePosition.x = -px * 1.55; this.hang.tilePosition.x = -px * 1.3;
     this.far.tilePosition.y = this.mid.tilePosition.y = -(cam.y - 4) * this.S * 0.05; this.fogB.tilePosition.y = 0;
@@ -122,10 +141,13 @@ export class WorldView {
     L.def.lanterns.forEach((ln, i) => { const lx = ln.x, ly = gy0 - 3.2 + Math.sin(t * 0.9 + i) * 0.12; const lit = L.lanternLit[i]; g.moveTo(lx, ly - 12).lineTo(lx, ly - 0.35).stroke({ width: 0.03, color: 0x000000 });
       g.poly([lx - 0.2, ly - 0.3, lx + 0.2, ly - 0.3, lx + 0.26, ly + 0.28, lx - 0.26, ly + 0.28]).fill(0x0a0a0a); g.rect(lx - 0.15, ly - 0.2, 0.3, 0.4).fill({ color: lit ? 0xffffff : 0x555555, alpha: lit ? 0.95 : 0.55 });
       this.glowAt(gi++, lx, ly, lit ? 9 + Math.sin(t * 5 + i) * 0.4 : 2.2, lit ? (i === L.lantern ? 0.85 : 0.5) : 0.25); });
-    // --- Unmaking (static wall)
-    const wx = L.wallX; g.rect(wx - 80, -30, 80, 70).fill(0x000000);
-    const rs = rng(Math.floor(t * 14)); for (let i = 0; i < 80; i++) { const y = -8 + rs() * 22; const w = 0.2 + rs() * 2.8; g.rect(wx + rs() * 3.4 - 0.2, y, w * (0.2 + rs()), 0.05 + rs() * 0.18).fill({ color: rs() > 0.5 ? 0xffffff : (settings.accent ? 0xd21f1f : 0x8a8a8a), alpha: 0.15 + rs() * 0.55 }); }
-    for (let i = 0; i < 16; i++) g.rect(wx - rs() * 2, -8 + rs() * 22, 0.25 + rs() * 1.5, 0.05).fill({ color: 0xffffff, alpha: 0.35 });
+    // --- Echoes: floating memory fragments (collectibles)
+    for (const e of L.echoes) if (!e.taken) { const by = e.y + Math.sin(t * 1.8 + e.x) * 0.12; g.poly([e.x, by - 0.22, e.x + 0.13, by, e.x, by + 0.22, e.x - 0.13, by]).fill({ color: 0xffffff, alpha: 0.95 }); this.glowAt(gi++, e.x, by, 2.6, 0.5 + Math.sin(t * 3 + e.x) * 0.12); }
+    // --- Unmaking (static wall): its own layer so a glitch shader can tear its edge
+    const wg = this.wallG; wg.clear(); const wx = L.wallX; wg.rect(wx - 80, -30, 80, 70).fill(0x000000);
+    const rs = rng(Math.floor(t * 14)); for (let i = 0; i < 80; i++) { const y = -8 + rs() * 22; const w = 0.2 + rs() * 2.8; wg.rect(wx + rs() * 3.4 - 0.2, y, w * (0.2 + rs()), 0.05 + rs() * 0.18).fill({ color: rs() > 0.5 ? 0xffffff : (settings.accent ? 0xd21f1f : 0x8a8a8a), alpha: 0.15 + rs() * 0.55 }); }
+    for (let i = 0; i < 16; i++) wg.rect(wx - rs() * 2, -8 + rs() * 22, 0.25 + rs() * 1.5, 0.05).fill({ color: 0xffffff, alpha: 0.35 });
+    if (settings.post) { this.glitchT -= dt; if (this.glitchT <= 0) { this.glitchT = 0.07; this.glitch.seed = Math.random(); this.glitch.offset = 8 + Math.max(0, 1 - hint.wallGap / 18) * 46; } }
     // --- shards (Memory Shards)
     for (const s of L.shards) { if (s.state === 'gone' && s.fall > 1.6) continue; const f = s.state === 'gone' ? s.fall : 0; const ox = s.state === 'crumbling' ? Math.sin(t * 60) * 0.04 : 0; const oy = s.state === 'gone' ? f * f * 8 : s.state === 'crumbling' ? Math.sin(t * 47) * 0.03 : 0; const al = s.state === 'gone' ? Math.max(0, 1 - f * 0.7) : 1;
       if (s.group === 'alt' && s.state === 'gone' && s.fall === 0 && !L.flags.marrowFail) continue; const x0 = s.x - s.w / 2 + ox, y0 = s.y + oy;
@@ -160,6 +182,7 @@ export class WorldView {
     // --- NPCs
     const talkingId = talking; const bx = L.boy.pos.x;
     for (const n of L.def.npcs) { const ny = gy0; const near = Math.abs(bx - n.x) < n.talkRange; const faceR: 1 | -1 = bx > n.x ? 1 : -1; const tk = talkingId === n.id;
+      if (this.skin.mode !== 'procedural' && this.skin.npc(n.id, this.world, n.x, ny, faceR, t)) { if (n.id !== 'discard') this.glowAt(gi++, n.x + faceR * 0.05, ny - 1.25, 0.9, 0.5); continue; }
       if (n.id === 'vane' && !L.flags.gateOpen || n.id === 'vane') { const o = drawFigure(g, { x: n.x, y: ny, facing: faceR, t, lean: Math.sin(t * 0.7) * 0.04, hunch: 0.8 + Math.sin(t * 0.5) * 0.1, oneArm: true, cloak: 0.9, hood: 0.8, talk: tk, stab: false, blade: false, color: 0x000000 }); drawEyes(g, o.head, faceR, 1, 0.8); this.glowAt(gi++, o.head.x, o.head.y, 0.9, 0.6); g.moveTo(n.x + 0.2, ny - 0.5).lineTo(n.x + 0.7, ny - 0.15).stroke({ width: 0.03, color: 0x888888, alpha: 0.8 }); }
       else if (n.id === 'marrow') { const holding = L.marrow.holding && !L.flags.bridgeOpen; const jit = L.marrow.failed ? 0 : (Math.sin(t * 23) + Math.sin(t * 31)) * 0.012; const o = drawFigure(g, { x: n.x + jit, y: ny, facing: -1, t, lean: jit * 2, hunch: 1, scale: 0.92, hood: 0.7, cloak: 0.6, hold: holding, speed: L.marrow.failed ? 0 : 0, talk: tk, color: 0x000000 }); if (!L.marrow.failed) { drawEyes(g, o.head, -1, 0.92, 0.9); this.glowAt(gi++, o.head.x, o.head.y, 0.8, 0.6 + Math.sin(t * 12) * 0.2); } }
       else if (n.id === 'sera') { const o = drawFigure(g, { x: n.x, y: ny, facing: faceR, t, scale: 1.05, cloak: 1.2, hood: 0, blindfold: true, talk: tk || Math.floor(t / 2.6) % 2 === 0, color: 0x000000 }); void o; const rr3 = rng(31); for (let i = 0; i < 9; i++) { const rx = n.x - 3.2 + i * 0.8; g.moveTo(rx, ny - 0.04).lineTo(rx + 0.25, ny - 0.04 - rr3() * 0.12).lineTo(rx + 0.5, ny - 0.04).stroke({ width: 0.04, color: this.accent, alpha: 0.5 + Math.sin(t * 2 + i) * 0.25 }); } this.glowAt(gi++, n.x - 1.2, ny - 0.1, 5, 0.25); }
@@ -171,7 +194,7 @@ export class WorldView {
       if (L.boss.active && L.boss.shield > 0) { g.circle(bs.sealX, ssy - 4.5, 3.4 + Math.sin(t * 4) * 0.1).fill({ color: 0xffffff, alpha: 0.08 }); g.circle(bs.sealX, ssy - 4.5, 3.4).stroke({ width: 0.05, color: 0xffffff, alpha: 0.6 }); } }
     for (const w of L.waves) { g.poly([w.x - 0.55, gy0, w.x - 0.1, gy0 - w.h * 1.6, w.x + 0.3, gy0 - w.h, w.x + 0.55, gy0]).fill({ color: 0xffffff, alpha: 0.85 }); this.glowAt(gi++, w.x, gy0 - 0.5, 3.4, 0.5); }
     // --- hero (or ragdoll). The hero lives in its own Graphics so squash & stretch can deform the whole silhouette.
-    const b = L.boy; const bp = b.pos; const hg = this.heroG; hg.clear();
+    const b = L.boy; const bp = b.pos; const hg = this.heroG; hg.clear(); this.skin.root.visible = false;
     this.fx.update(dt); const sq = this.squash.step(0, dt);
     if (!b.dead) {
       const blink = b.invuln > 0 && Math.floor(t * 18) % 2 === 0 && b.hurtT <= 0;
@@ -179,9 +202,13 @@ export class WorldView {
       const sy = Math.max(0.7, Math.min(1.3, 1 - sq * 0.06)); const sx = Math.max(0.8, Math.min(1.25, 1 + sq * 0.04));
       hg.position.set(bp.x, bp.y + 0.64); hg.scale.set(sx, sy);
       if (!blink) {
-        const o = drawFigure(hg, { x: 0, y: 0, facing: b.facing, speed: spd, phase: b.walkPhase * 4, air: b.onGround ? undefined : b.vy, swing: b.swingProgress() >= 0 ? b.swingProgress() * 0.9 : undefined, dash: b.dashT > 0, hurt: b.hurtT > 0, crouch, lean, stab: b.crouching && L.windActive, hold: talking === null && L.bridge.hold > 0, blade: b.hasBlade, t, color: 0x000000 });
+        const pose = { x: 0, y: 0, facing: b.facing, speed: spd, phase: b.walkPhase * 4, air: b.onGround ? undefined : b.vy, swing: b.swingProgress() >= 0 ? b.swingProgress() * 0.9 : undefined, dash: b.dashT > 0, hurt: b.hurtT > 0, crouch, lean, stab: b.crouching && L.windActive, hold: talking === null && L.bridge.hold > 0, blade: b.hasBlade, t, color: 0x000000 };
+        let skinned = false; let o: ReturnType<typeof drawFigure>;
+        if (this.skin.mode !== 'procedural') { const skel: Skel = { hip: { x: 0, y: 0 }, sh: { x: 0, y: 0 }, head: { x: 0, y: 0 }, legs: [], arms: [], blade: null, headR: 0.115 }; o = drawFigure(NullG, { ...pose, skel }); skinned = this.skin.drawHero(skel, { facing: b.facing, state: this.heroState(b), t, speed: spd }); }
+        else o = null as never;
+        if (!skinned) o = drawFigure(hg, pose); else { this.skin.root.visible = true; this.skin.root.position.set(bp.x, bp.y + 0.64); this.skin.root.scale.set(sx, sy); }
         const wx = (lx: number, ly: number) => ({ x: bp.x + lx * sx, y: bp.y + 0.64 + ly * sy });
-        const hd = wx(o.head.x, o.head.y); drawEyes(hg, o.head, b.facing, 1, 1); this.glowAt(gi++, hd.x + b.facing * 0.04, hd.y, 1.1, 0.9);
+        const hd = wx(o.head.x, o.head.y); if (!skinned) drawEyes(hg, o.head, b.facing, 1, 1); if (!skinned || this.skin.eyes) this.glowAt(gi++, hd.x + b.facing * 0.04, hd.y, skinned ? 0.9 : 1.1, skinned ? 0.55 : 0.9);
         // the ribbon on his wrist (white in strict B&W mode, red with the accent toggle) with follow-through
         if (o.hand) { let rx = o.hand.x, ry = o.hand.y; for (let i = 1; i <= 5; i++) { const nx = rx - b.facing * 0.1 - b.vx * 0.016 + Math.sin(t * 9 + i) * 0.025, ny2 = ry + 0.05 + i * 0.012 + Math.cos(t * 7 + i) * 0.025 - Math.max(0, -b.vy) * 0.004; hg.moveTo(rx, ry).lineTo(nx, ny2).stroke({ width: 0.045, color: this.accent, alpha: 0.95 }); rx = nx; ry = ny2; } const hw = wx(o.hand.x, o.hand.y); this.glowAt(gi++, hw.x, hw.y, 0.5, 0.5); }
         // dash afterimages

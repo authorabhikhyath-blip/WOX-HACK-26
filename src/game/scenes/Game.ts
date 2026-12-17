@@ -6,8 +6,12 @@ import { Controls, Actions } from '../systems/input';
 import { settings, onSettingsChange } from '../settings';
 import { layout, applyCss } from '../display';
 import { Menus, dialogue, inspector } from '../ui/ui';
+import { Skin } from '../view/skin';
+import { saveSettings } from '../settings';
 import { Tutor } from '../ui/tutor';
-import { sfx, audioCtx, startAmbience, stopAmbience, setMood, setHeartbeat } from '../systems/audio';
+import story from '../../content/story.json';
+import { sharedMemory } from '../ai/mind';
+import { sfx, audioCtx, startAmbience, stopAmbience, setMood, setHeartbeat, loadSamples } from '../systems/audio';
 import { cards, mindFor, resetRun, arbiterVerdict, Reply, Telemetry } from '../ai/mind';
 import { DT } from '../sim/core';
 
@@ -17,7 +21,7 @@ const HITSTOP: Record<string, number> = { hit: 3, kill: 6, hurt: 4, sealHit: 9 }
 const STEP = 1000 / 60;
 
 export class Game {
-  tutor!: Tutor; trauma = 0; punch = 0; wakeLock = 0; hsFrames = 0; hsT = 0; view!: WorldView; level!: Level; controls!: Controls; menus!: Menus; mode: Mode = 'title';
+  segDeaths = 0; assist = 0; lastDeath: { cause: string; x: number } | null = null; prevDeathX = -1; slowT = 0; lastMemToast = 0; tutor!: Tutor; trauma = 0; punch = 0; wakeLock = 0; hsFrames = 0; hsT = 0; view!: WorldView; level!: Level; controls!: Controls; menus!: Menus; mode: Mode = 'title';
   acc = 0; pending = { jumpPressed: false, jumpReleased: false, attackPressed: false, hop: false, interact: false };
   story: { flags: Flags; deaths: number; startedAt: number; idle: number; talkedTo: Set<string> } = { flags: {}, deaths: 0, startedAt: 0, idle: 0, talkedTo: new Set() };
   cam: Cam = { x: 4, y: 5.05, zoom: 1.2, shake: 0 }; freeze = 0; talkingId: string | null = null; lastZoom = 1.2; t = 0; respawning = false; arbiterTimer = 0; endShown = false; bossHandled = false;
@@ -28,9 +32,11 @@ export class Game {
     const canvas = this.app.canvas as HTMLCanvasElement; document.getElementById('game-container')!.appendChild(canvas);
     this.view = new WorldView(this.app, def); this.relayout();
     this.controls = new Controls(() => canvas, (cx, cy) => ({ x: cx, y: cy }));
-    this.menus = new Menus({ onPlay: () => this.beginRun(true), onResume: () => { this.acc = 0; }, onQuit: () => { this.mode = 'title'; dialogue.close(); stopAmbience(); this.resetLevel(); }, onRestart: () => this.beginRun(false), applyDisplay: () => this.relayout() });
+    this.menus = new Menus({ onPlay: () => this.beginRun(true), onResume: () => { this.acc = 0; }, openJournal: () => this.openJournal(), onQuit: () => { this.mode = 'title'; dialogue.close(); stopAmbience(); this.resetLevel(); }, onRestart: () => this.beginRun(false), applyDisplay: () => this.relayout() });
     this.menus.init(); this.tutor = new Tutor(document.getElementById('ui')!); this.resetLevel(); this.menus.showTitle();
-    window.addEventListener('resize', () => this.relayout()); onSettingsChange(() => this.relayout());
+    window.addEventListener('resize', () => this.relayout()); onSettingsChange(() => { this.relayout(); if (settings.skin !== this.view.skin.loadedId) void this.view.setSkin(settings.skin); });
+    void this.view.setSkin(settings.skin); void Skin.list().then((l) => this.menus.setSkins(l));
+    window.addEventListener('keydown', async (e) => { if (e.key !== 'F3') return; e.preventDefault(); const l = ['procedural', ...(await Skin.list()).map((s) => s.id)]; const i = l.indexOf(settings.skin); settings.skin = l[(i + 1) % l.length]; saveSettings(); this.menus.syncSettings(); this.menus.toast('Character style: ' + settings.skin); });
     this.app.ticker.add((tk) => this.frame(Math.min(tk.deltaMS, 100)));
   }
   relayout() { const l = layout(); this.app.renderer.resize(l.W, l.H); applyCss(this.app.canvas as HTMLCanvasElement); this.view.resize(l.W, l.H); this.view.applyFilters(); }
@@ -38,9 +44,26 @@ export class Game {
 
   beginRun(prologue: boolean) {
     resetRun(); this.story = { flags: {}, deaths: 0, startedAt: performance.now(), idle: 0, talkedTo: new Set() }; this.resetLevel(); this.mode = 'play'; this.endShown = false; this.bossHandled = false; this.arbiterTimer = 0; this.tutor.reset();
-    const start = () => { this.mode = 'play'; this.story.startedAt = performance.now(); this.acc = 0; audioCtx(); startAmbience(); this.view.wake(); this.wakeLock = 1.25; this.lastZoom = 1.65; const z = def.zones[0]; this.menus.zoneCard(z.name, z.objective); };
+    const start = () => { this.mode = 'play'; this.story.startedAt = performance.now(); this.acc = 0; audioCtx(); void loadSamples(); startAmbience(); this.view.wake(); this.wakeLock = 1.25; this.lastZoom = 1.65; const z = def.zones[0]; this.menus.zoneCard(z.name, z.objective); };
     const go = () => { if (!localStorage.getItem('wox.seenHowTo')) { localStorage.setItem('wox.seenHowTo', '1'); this.menus.showHowTo(start); } else start(); };
     this.mode = 'play'; if (prologue) this.menus.cine.play(go); else go();
+  }
+
+  // ------------------------------------------------------------------ codex, whispers, journal (player-psychology layer)
+  private codex(): { endings: string[]; echoes: string[] } { try { return { endings: [], echoes: [], ...JSON.parse(localStorage.getItem('wox.codex.v1') || '{}') }; } catch { return { endings: [], echoes: [] }; } }
+  private saveCodex(f: (c: { endings: string[]; echoes: string[] }) => void) { const c = this.codex(); f(c); localStorage.setItem('wox.codex.v1', JSON.stringify(c)); }
+  private whisper(): string {
+    const w = story.whispers as Record<string, string[]>; const pick = (a: string[]) => a[Math.floor(Math.random() * a.length)]; const cause = this.lastDeath?.cause ?? '';
+    const map: Record<string, string> = { unmaking: 'wall', fall: 'fall', bell: 'bell', stalker: 'stalker', rubble: 'rubble', erasure: 'erasure' };
+    let line = this.story.deaths <= 1 ? pick(w.first) : pick(w[map[cause]] ?? w.retry);
+    if (this.lastDeath && this.prevDeathX >= 0 && this.lastDeath.x > this.prevDeathX + 3) line = pick(w.further) + '\n' + line;     // progress framing: failure shown as growth
+    if (this.assist > 0 && settings.assist) line += '\nThe static slows a little.';
+    return line;
+  }
+  private openJournal() {
+    const got = new Set(String(this.level.flags.echoes ?? '').split(',').filter(Boolean)); const cx = this.codex();
+    this.menus.showJournal(story.echoes.map((e) => ({ title: e.title, text: e.text, got: got.has(e.id) })), ['vane', 'marrow', 'sera'].map((id) => ({ name: cards[id].name, trust: mindFor(id).trust, color: cards[id].color })),
+      sharedMemory.get().slice(-6).map((e) => `${e.npc}: ${e.text}`), `Endings seen ${cx.endings.length}/3 · Echoes found across all runs ${cx.echoes.length}/${story.echoes.length}`);
   }
 
   // ------------------------------------------------------------------ telemetry & talking
@@ -68,6 +91,7 @@ export class Game {
   private onNpcReply(id: string, r: Reply) {
     const L = this.level; const mind = mindFor(id); const msg = L.applyWorldAction(id, r.world_action, mind.trust);
     if (id === 'marrow') L.setMarrowTrust(mind.trust, r.trust_delta);
+    if (r.memory_entry && performance.now() - this.lastMemToast > 6000) { this.lastMemToast = performance.now(); window.setTimeout(() => this.menus.toast(`${cards[id].name} will remember that`), 1800); }
     if (r.world_action !== 'NONE') this.menus.toast(msg || r.world_action.replace('_', ' '));
     else if (r.trust_delta >= 15) this.menus.toast(`${cards[id].name} trusts you more`);
     else if (r.trust_delta <= -15) this.menus.toast(`${cards[id].name} flinches`);
@@ -77,12 +101,14 @@ export class Game {
 
   // ------------------------------------------------------------------ main frame
   frame(dtMs: number) {
+    if (this.slowT > 0) { this.slowT -= dtMs / 1000; dtMs *= 0.35; }
     this.t += dtMs; const a = this.controls.poll(); const L = this.level; const blocked = this.menus.blocking;
     if (a.inspectorPressed) inspector.toggle();
     if (a.helpPressed && !blocked && this.mode === 'play') { this.menus.open(this.menus.ctl); }
+    if (a.journalPressed && !blocked && this.mode === 'play') this.openJournal();
     if (this.mode === 'title') { this.cam.x = 4 + Math.sin(this.t / 4000) * 2.5; this.cam.y = 5.05; this.cam.zoom = 1.1 + Math.sin(this.t / 9000) * 0.03; this.view.update(L, this.cam, dtMs / 1000, null, { wallGap: 99 }); return; }
     if (a.pausePressed && !blocked && this.mode === 'play' && !this.respawning) { this.menus.showPause(); }
-    if (!blocked && this.mode === 'play') this.menus.tipText(this.promptText());
+    if (!blocked && this.mode === 'play') this.menus.tipText(this.tutor.cur ? null : this.promptText());
     else this.menus.tipText(null);
     if (this.freeze > 0) this.freeze--;
     else if (this.mode === 'play' && !this.menus.cine.el.classList.contains('show')) {
@@ -100,7 +126,7 @@ export class Game {
     }
     this.afterStep(dtMs / 1000, a);
   }
-  private idleActions(): Actions { return { x: 0, down: false, up: false, hop: false, interactHeld: false, grabHeld: false, throwPressed: false, aimStick: null, jumpHeld: false, jumpPressed: false, jumpReleased: false, attackPressed: false, interactPressed: false, commandPressed: false, pausePressed: false, inspectorPressed: false, helpPressed: false, aim: null }; }
+  private idleActions(): Actions { return { x: 0, down: false, up: false, hop: false, interactHeld: false, grabHeld: false, throwPressed: false, aimStick: null, jumpHeld: false, jumpPressed: false, jumpReleased: false, attackPressed: false, interactPressed: false, commandPressed: false, pausePressed: false, inspectorPressed: false, helpPressed: false, journalPressed: false, aim: null }; }
 
   private promptText(): string | null {
     const L = this.level; const b = L.boy; if (b.dead || dialogue.active) return null; const bx = b.pos.x; const c = this.controls;
@@ -118,9 +144,10 @@ export class Game {
     for (const e of ev) switch (e.t) {
       case 'jump': sfx.jump(); break; case 'land': if (e.v > 3) sfx.land(e.v); break; case 'step': sfx.step(); break; case 'swing': sfx.swing(); break; case 'dash': sfx.dash(); break;
       case 'hit': sfx.hit(); break; case 'kill': sfx.hit(); this.punch = 0.05; break;
-      case 'hurt': sfx.hurt(); break;
-      case 'die': sfx.die(); setHeartbeat(0); this.story.deaths++; break;
-      case 'pickup': sfx.pickup(); this.menus.toast('The chipped blade'); break; case 'lantern': sfx.lantern(); this.menus.toast('A lantern remembers you'); break;
+      case 'hurt': sfx.hurt(); if (L.boy.hp > 0 && L.boy.hp <= 25) this.slowT = 0.6; break;   // clutch moment: brief slow-motion when you survive on a sliver
+      case 'die': sfx.die(); setHeartbeat(0); this.story.deaths++; this.segDeaths++; this.assist = settings.assist ? Math.min(3, Math.floor(this.segDeaths / 2)) : 0; this.lastDeath = { cause: e.cause, x: L.boy.pos.x }; break;
+      case 'pickup': sfx.pickup(); this.menus.toast('The chipped blade'); break; case 'lantern': sfx.lantern(); this.menus.toast('A lantern remembers you'); this.segDeaths = 0; this.assist = 0; this.prevDeathX = -1; break;
+      case 'echo': { sfx.pickup(); const ed = story.echoes.find((q) => q.id === e.id); if (ed) { this.menus.echoCaption(ed.title, ed.text); this.saveCodex((c) => { if (!c.echoes.includes(e.id)) c.echoes.push(e.id); }); } break; }
       case 'chime': sfx.chime(0.8); break; case 'shatter': sfx.shatter(); break; case 'gate': sfx.gate(); this.menus.toast('The gate opens'); break;
       case 'maskWrong': sfx.maskWrong(); this.menus.toast('The static surges'); break; case 'maskRight': sfx.maskRight(); break; case 'bridge': sfx.bridge(); if (e.state === 'open') this.menus.toast('The bridge holds'); if (e.state === 'collapsed') this.menus.toast('The bridge falls'); break;
       case 'rubble': sfx.rubble(); break; case 'wind': sfx.gust(); break; case 'growl': sfx.growl(e.who); break; case 'wave': sfx.wave(); break; case 'sealHit': sfx.seal(); this.punch = 0.08; this.menus.toast(e.left > 0 ? `The Seal cracks (${e.left})` : 'The Seal breaks'); break;
@@ -151,15 +178,16 @@ export class Game {
         window.setTimeout(() => { dialogue.close(); this.finish(v); }, 4200); } });
   }
   private finish(v: { ending: string; title: string; text: string; score: number }) {
-    if (this.endShown) return; this.endShown = true; this.mode = 'ended'; this.level.endGame(); sfx.chime(1.8); stopAmbience();
+    if (this.endShown) return; this.endShown = true; const L2 = this.level; this.mode = 'ended'; this.level.endGame(); sfx.chime(1.8); stopAmbience();
     const secs = Math.round((performance.now() - this.story.startedAt) / 1000);
-    window.setTimeout(() => this.menus.showEnd(`ENDING ${v.ending}: ${v.title}`, v.text, `${secs}s · deaths ${this.story.deaths} · trust Vane ${mindFor('vane').trust} · Marrow ${mindFor('marrow').trust} · Sera ${mindFor('sera').trust}`), 800);
+    this.saveCodex((c) => { if (!c.endings.includes(v.ending)) c.endings.push(v.ending); }); const cx = this.codex(); const ech = L2.echoes.filter((e) => e.taken).length;
+    window.setTimeout(() => this.menus.showEnd(`ENDING ${v.ending}: ${v.title}`, v.text, `Endings seen ${cx.endings.length}/3 · Echoes ${ech}/${L2.echoes.length} · ${secs}s · deaths ${this.story.deaths} · trust Vane ${mindFor('vane').trust} · Marrow ${mindFor('marrow').trust} · Sera ${mindFor('sera').trust}`), 800);
   }
 
   // ------------------------------------------------------------------ per-frame presentation
   private afterStep(dt: number, _a: Actions) {
     const L = this.level; const b = L.boy; Object.assign(this.story.flags, L.flags);
-    if (L.needsRespawn && !this.respawning && this.mode === 'play') { this.respawning = true; this.menus.blackout(true); window.setTimeout(() => { this.story.idle += L.idleT; const next = new Level(def, L.snapshot(), this.story.flags); this.level = next; this.cam.x = next.boy.pos.x; this.acc = 0; this.menus.blackout(false); this.respawning = false; }, 520); }
+    if (L.needsRespawn && !this.respawning && this.mode === 'play') { this.respawning = true; this.menus.blackout(true, this.whisper()); if (this.lastDeath) this.prevDeathX = this.lastDeath.x; window.setTimeout(() => { this.story.idle += L.idleT; const next = new Level(def, L.snapshot(), this.story.flags, settings.assist ? this.assist : 0); this.level = next; this.cam.x = next.boy.pos.x; this.acc = 0; this.menus.blackout(false); this.respawning = false; }, 1500); }
     // camera: soft follow + lookahead; during a conversation it frames both speakers and pushes in slightly
     const tgt = b.dead && L.ragdoll[0] ? L.ragdoll[0].body.getPosition() : b.pos; let look = b.dead ? 0 : b.facing * 2.6 + b.vx * 0.12; let zt = 1; for (const z of def.zoom) { if (tgt.x >= z.x) zt = z.z; } if (L.boss.active || L.boss.intro) zt = 0.72;
     let camTargetX = tgt.x + look;
@@ -170,6 +198,7 @@ export class Game {
     this.view.update(L, this.cam, dt, this.talkingId, { wallGap: L.gap });
     this.tutor.update(L, this.controls, this.t / 1000, (performance.now() - this.story.startedAt) / 1000 - (this.wakeLock > 0 ? 0 : 0), b.crouching, this.story.talkedTo.size > 0, this.mode === 'play' && !this.menus.blocking && this.wakeLock <= 0);
     this.menus.setStatic(L.gap, this.mode === 'play');
+    this.menus.setJourney(b.pos.x / def.boss.sealX, L.lanternLit, `ECHOES ${L.echoes.filter((e) => e.taken).length}/${L.echoes.length}`);
     // HUD + audio mood
     const frac = b.hp / b.maxHp; this.menus.setHealth(frac, this.mode === 'play' && (frac < 0.999 || b.invuln > 0)); this.menus.setPressure(1 - L.gap / 22);
     setMood({ wall: Math.max(0, 1 - L.gap / 26), tension: Math.max(0, 1 - L.gap / 14) + (L.boss.active ? 0.6 : 0), wind: L.windActive ? 1 : 0 });

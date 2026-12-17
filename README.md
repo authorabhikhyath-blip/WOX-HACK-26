@@ -32,7 +32,20 @@ Screenshots of every key moment plus animated clips: **[docs/PROGRESS.md](docs/P
 npm run dev          # terminal 1
 npm run capture      # terminal 2: stills + GIFs into docs/  (needs Chrome and ffmpeg on PATH)
 npm run e2e          # full browser playthrough with the real AI
+npm run features     # Echoes, journal, whispers, assist, slow-mo, skins
+npm run capture:extras  # screenshots of the engagement features
 ```
+
+## For the team: plugging in story and art (no code changes)
+| Who | Do this | Docs |
+|---|---|---|
+| **Character artist** | Drop a folder in `public/skins/<style>/` (parts, frames or NPC images). It shows in *Settings → Character style*; **F3** cycles styles live | [docs/SKINS.md](docs/SKINS.md) |
+| **Storyteller** | Edit `src/content/story.json` (prologue, endings, death whispers, Echoes) and `src/content/npcs.json` (NPC minds) | [docs/CONTENT_GUIDE.md](docs/CONTENT_GUIDE.md) |
+| **Sound** | Put CC0 files in `public/audio/` + list in `manifest.json` | [docs/RESOURCES.md](docs/RESOURCES.md) |
+| **Everyone** | `npm run validate` checks all of the above before you merge | |
+
+## Player psychology
+Self-determination (competence, autonomy, relatedness), flow, goal-gradient, peak-end and failure reframing are built in: adaptive help after repeated deaths, a journey bar, hidden **Echoes** + an *Echoes & memories* journal (`Tab`), supportive death whispers, near-death slow-motion, NPC memory callbacks. Rationale, code locations and sources: [docs/PSYCHOLOGY.md](docs/PSYCHOLOGY.md).
 
 ## How the game teaches itself
 No tutorial screens. A first-run **How to Play** card (keyboard + controller layout + the three core rules; reopen with **H**), then
@@ -86,5 +99,5 @@ npm test            # headless physics playthrough + NPC eval harness
 - `src/game/view/*`: the Limbo render stack (layered blurred silhouettes, fog, beams, grain, vignette, grayscale lock).
 
 ## Tech
-PixiJS v8 (render + per-layer filters) · planck.js (Box2D) physics · TypeScript · Vite · WebAudio-synthesised sound (no assets, no music) ·
+PixiJS v8 (render + per-layer filters) · pixi-filters (godray, glitch, shockwave, zoom blur) · planck.js (Box2D) physics · TypeScript · Vite · WebAudio-synthesised sound (no assets, no music) ·
 Web Speech API (NPC voices + voice input) · OpenRouter free models.

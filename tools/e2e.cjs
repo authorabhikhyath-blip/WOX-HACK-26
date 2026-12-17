@@ -30,7 +30,7 @@ let pw; try { pw = require('playwright'); } catch { pw = require('playwright-cor
   await pg.screenshot({ path: out + '/e_marrow.png' }); await pg.keyboard.press('Escape'); await pg.waitForTimeout(1500);
   // hold E on the plate
   await pg.evaluate(() => { const L = window.__game.level; L.boy.body.setPosition({ x: L.def.bridge.plateX, y: 7.3 }); }); await pg.waitForTimeout(400);
-  await pg.keyboard.down('KeyE'); await pg.waitForTimeout(3500); await pg.keyboard.up('KeyE'); await pg.waitForTimeout(800);
+  await pg.keyboard.down('KeyE'); await pg.waitForFunction(() => window.__game.level.bridge.state !== 'idle', null, { timeout: 25000 }).catch(() => {}); await pg.keyboard.up('KeyE'); await pg.waitForFunction(() => window.__game.level.bridge.state === 'open', null, { timeout: 15000 }).catch(() => {}); await pg.waitForTimeout(500);
   log('bridge:', JSON.stringify(await info())); await pg.screenshot({ path: out + '/e_bridge.png' });
   // ---- Sera + boss
   await tp(211); await pg.keyboard.press('KeyE'); await pg.waitForSelector('#dlg.show'); await pg.waitForTimeout(2200);

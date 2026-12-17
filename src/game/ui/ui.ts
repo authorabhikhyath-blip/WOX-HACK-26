@@ -1,11 +1,12 @@
 import { settings, saveSettings } from '../settings';
 import { Mind, Reply, Telemetry, Emotion, resetRun, sharedMemory } from '../ai/mind';
+import story from '../../content/story.json';
 import { sfx, applyVolume, applySink, audioCtx } from '../systems/audio';
 import { speak, stopSpeaking, listenOnce, sttSupported, listDevices, unlockDeviceLabels, ttsSupported } from '../systems/voice';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector(s) as T;
 const root = () => $('#ui');
-export interface Hooks { onPlay(): void; onResume(): void; onQuit(): void; onRestart(): void; applyDisplay(): void }
+export interface Hooks { openJournal?(): void; onPlay(): void; onResume(): void; onQuit(): void; onRestart(): void; applyDisplay(): void }
 
 // ---------------------------------------------------------------- gamepad navigation for DOM overlays
 class PadNav {
@@ -147,17 +148,8 @@ export class Cinematic {
   }
   play(onDone: () => void) {
     this.done = onDone; this.el.classList.add('show'); audioCtx(); padNav.setActive(null);
-    const L: [string, string, number][] = [
-      ['', 'Rain falls against a pitch-black sky.\nA thousand white lanterns rise.', 4200],
-      ['THE WARDENS', 'Below, masked citizens stand silent around a humming tear in the world:\nthe Severance.', 4800],
-      ['SHE', '"Don\'t touch him! Look at me. Don\'t you dare look away!"', 4200],
-      ['SHE', 'She ties a torn strip of RED RIBBON around his wrist.\n"Hold onto it! I swear I\'m not forgetting you!"', 5200],
-      ['THE LEAD WARDEN', '"You always thought the locked doors were to keep the city out."', 4200],
-      ['THE LEAD WARDEN', '"One flaw for this Festival. The other for the next."', 4200],
-      ['', 'He falls. The rift closes.', 2600],
-      ['', 'THE SEVERANCE\nFORWARD ONLY', 3400],
-    ];
-    let at = 0; L.forEach(([who, line, dur], i) => { this.timers.push(window.setTimeout(() => this.show(who, line, i === 0 || i === 6), at)); at += dur; }); this.timers.push(window.setTimeout(() => this.finish(), at));
+    const L: [string, string, number][] = story.prologue.map((p) => [p.who, p.line, p.ms]); const bells = story.prologue.map((p) => !!(p as any).bell);
+    let at = 0; L.forEach(([who, line, dur], i) => { this.timers.push(window.setTimeout(() => this.show(who, line, bells[i]), at)); at += dur; }); this.timers.push(window.setTimeout(() => this.finish(), at));
   }
   private show(who: string, line: string, bell: boolean) {
     $('.who', this.el).textContent = who; const ln = $('.line', this.el); ln.textContent = ''; if (bell) sfx.chime(1.3); let i = 0; const iv = window.setInterval(() => { i += 2; ln.textContent = line.slice(0, i); if (i >= line.length) clearInterval(iv); }, 28); this.timers.push(iv);
@@ -167,7 +159,7 @@ export class Cinematic {
 
 // ---------------------------------------------------------------- menus
 export class Menus {
-  staticEl!: HTMLElement; menu!: HTMLElement; set!: HTMLElement; pause!: HTMLElement; ctl!: HTMLElement; end!: HTMLElement; tip!: HTMLElement; toastEl!: HTMLElement; hud!: HTMLElement; zoneEl!: HTMLElement; fade!: HTMLElement; pressure!: HTMLElement;
+  journeyEl!: HTMLElement; echoEl!: HTMLElement; journal!: HTMLElement; staticEl!: HTMLElement; menu!: HTMLElement; set!: HTMLElement; pause!: HTMLElement; ctl!: HTMLElement; end!: HTMLElement; tip!: HTMLElement; toastEl!: HTMLElement; hud!: HTMLElement; zoneEl!: HTMLElement; fade!: HTMLElement; pressure!: HTMLElement;
   stack: HTMLElement[] = []; cine = new Cinematic();
   constructor(private h: Hooks) {}
   private mk(cls: string, html: string) { const d = document.createElement('div'); d.className = 'overlay ' + cls; d.innerHTML = `<div class="panel">${html}</div>`; root().appendChild(d); return d; }
@@ -176,11 +168,14 @@ export class Menus {
     this.pressure = document.createElement('div'); this.pressure.id = 'pressure'; root().appendChild(this.pressure);
     this.hud = document.createElement('div'); this.hud.id = 'hud'; this.hud.innerHTML = `<div class="lbl">LIFE</div><div class="bar"><div class="fill"></div></div>`; root().appendChild(this.hud);
     this.zoneEl = document.createElement('div'); this.zoneEl.id = 'zone'; root().appendChild(this.zoneEl);
+    this.journeyEl = document.createElement('div'); this.journeyEl.id = 'journey'; this.journeyEl.innerHTML = '<div class="track"><div class="fill"></div></div><div class="pips"></div><div class="cnt"></div>'; root().appendChild(this.journeyEl);
+    this.echoEl = document.createElement('div'); this.echoEl.id = 'echo'; root().appendChild(this.echoEl);
+    this.journal = this.mk('journal', '<h2>Echoes &amp; memories</h2><div class="jcols"><div class="jl"></div><div class="jr"></div></div><div class="col" style="margin-top:12px"><button class="btn" data-nav data-back>Back</button></div>'); this.journal.querySelector('[data-back]')!.addEventListener('click', () => this.back());
     this.staticEl = document.createElement('div'); this.staticEl.id = 'static'; this.staticEl.innerHTML = `<div class="lbl">THE UNMAKING</div><div class="bar"><div class="fill"></div></div>`; root().appendChild(this.staticEl);
-    this.menu = this.mk('', `<h1>THE SEVERANCE<small>FORWARD ONLY</small></h1><p class="sub">Beyond Scripted NPCs. Every soul down here is a mind, not a script.</p>
+    this.menu = this.mk('', `<h1>${story.title.name}<small>${story.title.tag}</small></h1><p class="sub">${story.title.blurb}</p>
       <div class="col"><button class="btn" data-nav id="m-play">Begin</button><button class="btn" data-nav id="m-set">Settings</button><button class="btn" data-nav id="m-ctl">How to play</button><button class="btn" data-nav id="m-reset">Forget every conversation</button></div>
       <p class="hint" id="m-brain" style="margin-top:18px;text-align:center"></p><p class="hint" style="text-align:center">Best in Chrome / Edge · keyboard & mouse or controller · F2 opens the NPC Brain Inspector</p><p class="hint" style="text-align:center;opacity:.55;font-size:13px;letter-spacing:.3em">BUILD ${__BUILD__}</p>`);
-    this.pause = this.mk('', `<h1 style="font-size:44px">PAUSED</h1><div class="col"><button class="btn" data-nav id="p-res">Resume</button><button class="btn" data-nav id="p-set">Settings</button><button class="btn" data-nav id="p-ctl">How to play</button><button class="btn" data-nav id="p-rst">Restart run</button><button class="btn" data-nav id="p-quit">Title</button></div>`);
+    this.pause = this.mk('', `<h1 style="font-size:44px">PAUSED</h1><div class="col"><button class="btn" data-nav id="p-res">Resume</button><button class="btn" data-nav id="p-jr">Echoes &amp; memories</button><button class="btn" data-nav id="p-set">Settings</button><button class="btn" data-nav id="p-ctl">How to play</button><button class="btn" data-nav id="p-rst">Restart run</button><button class="btn" data-nav id="p-quit">Title</button></div>`);
     this.ctl = this.mk('howto', this.howtoHTML());
     this.end = this.mk('', `<h1 id="end-title" style="font-size:46px"></h1><p class="sub serif" id="end-text" style="max-width:720px;font-size:25px;line-height:1.4"></p><p class="hint" id="end-stats" style="text-align:center"></p><div class="col"><button class="btn" data-nav id="e-again">Walk again</button><button class="btn" data-nav id="e-title">Title</button></div>`);
     this.buildSettings();
@@ -190,7 +185,7 @@ export class Menus {
     $('#m-play').onclick = () => { audioCtx(); sfx.confirm(); this.closeAll(); this.h.onPlay(); };
     $('#m-set').onclick = () => this.open(this.set); $('#m-ctl').onclick = () => this.open(this.ctl);
     $('#m-reset').onclick = () => { resetRun(); this.toast('Memories erased'); };
-    $('#p-res').onclick = () => { this.closeAll(); this.h.onResume(); }; $('#p-set').onclick = () => this.open(this.set); $('#p-ctl').onclick = () => this.open(this.ctl);
+    $('#p-res').onclick = () => { this.closeAll(); this.h.onResume(); }; $('#p-set').onclick = () => this.open(this.set); $('#p-jr').onclick = () => this.h.openJournal?.(); $('#p-ctl').onclick = () => this.open(this.ctl);
     $('#p-rst').onclick = () => { this.closeAll(); this.h.onRestart(); }; $('#p-quit').onclick = () => { this.closeAll(); this.h.onQuit(); this.showTitle(); };
     $('#e-again').onclick = () => { this.closeAll(); this.h.onRestart(); }; $('#e-title').onclick = () => { this.closeAll(); this.h.onQuit(); this.showTitle(); };
     this.ctl.querySelector('[data-back]')!.addEventListener('click', () => this.back());
@@ -246,6 +241,8 @@ export class Menus {
       <div class="row"><label>Render quality</label><select data-nav data-k="renderScale"><option value="1">100% (sharpest)</option><option value="0.75">75%</option><option value="0.5">50% (fastest)</option></select></div>
       <div class="row"><label>Fullscreen</label><button class="btn" data-nav id="s-fs">Toggle (F11)</button></div>
       ${rng('grain', 'Film grain')}<div class="row"><label>Light bloom &amp; beams</label><input data-nav type="checkbox" data-k="bloom"></div>
+      <div class="row"><label>Advanced light &amp; glitch FX</label><input data-nav type="checkbox" data-k="post"></div>
+      <div class="row"><label>Character style</label><select data-nav data-k="skin" id="s-skin"><option value="procedural">Silhouette (built-in)</option></select></div>
       <div class="row"><label>Red accent (story doc)</label><input data-nav type="checkbox" data-k="accent"></div>
       <h2>Audio &amp; voice</h2>${rng('master', 'Master')}${rng('sfx', 'Effects')}${rng('voice', 'NPC voice')}
       <div class="row"><label>NPC speech (TTS)</label><input data-nav type="checkbox" data-k="ttsOn"></div>
@@ -253,6 +250,7 @@ export class Menus {
       <div class="row"><label>Input device (mic)</label><select data-nav id="s-in"><option value="default">System default</option></select></div>
       <div class="row"><label></label><button class="btn" data-nav id="s-unlock">Show device names</button><button class="btn" data-nav id="s-test">Test</button></div><p class="hint" id="s-note"></p>
       <h2>Gameplay &amp; AI</h2>${rng('shake', 'Screen shake')}
+      <div class="row"><label>Adaptive help after deaths</label><input data-nav type="checkbox" data-k="assist"></div>
       <div class="row"><label>NPC brain</label><select data-nav data-k="brain"><option value="auto">Auto (cloud → offline)</option><option value="cloud">Cloud only</option><option value="offline">Offline</option></select></div>
       <div class="col" style="margin-top:14px"><button class="btn" data-nav data-back>Back</button></div>`);
     const apply = (el: HTMLInputElement | HTMLSelectElement) => {
@@ -273,13 +271,14 @@ export class Menus {
     fill('#s-out', d.outputs, settings.speakerId); fill('#s-in', d.inputs, settings.micId);
     $('#s-note').textContent = (d.labelsHidden ? 'Click “Show device names” to see device names. ' : '') + (ttsSupported() ? '' : 'Speech output unsupported here. ') + (sttSupported() ? '' : 'Voice input needs Chrome/Edge.');
   }
+  setSkins(list: { id: string; name: string; mode: string }[]) { const sel = $<HTMLSelectElement>('#s-skin'); sel.innerHTML = '<option value="procedural">Silhouette (built-in)</option>' + list.map((k) => `<option value="${k.id}">${k.name} (${k.mode})</option>`).join(''); sel.value = settings.skin; }
   syncSettings() { this.set.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-k]').forEach((el) => { const v = (settings as any)[el.dataset.k!]; if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = !!v; else el.value = String(v); }); document.body.classList.toggle('accent', settings.accent); void this.deviceList(); }
 
-  private show(el: HTMLElement) { [this.menu, this.pause, this.set, this.ctl, this.end].forEach((e) => e.classList.remove('show')); el.classList.add('show'); padNav.setActive(el); padNav.onX = null; padNav.onBack = () => this.back(); }
+  private show(el: HTMLElement) { [this.menu, this.pause, this.set, this.ctl, this.end, this.journal].forEach((e) => e.classList.remove('show')); el.classList.add('show'); padNav.setActive(el); padNav.onX = null; padNav.onBack = () => this.back(); }
   open(el: HTMLElement) { if (el === this.set) this.syncSettings(); this.stack.push(el); this.show(el); sfx.confirm(); }
   howtoCb: (() => void) | null = null;
-  back() { if (this.howtoCb) { const cb = this.howtoCb; this.howtoCb = null; this.closeAll(); cb(); return; } if (this.stack.length > 1) { this.stack.pop(); this.show(this.stack[this.stack.length - 1]); } else if (this.stack[0] === this.pause || this.stack[0] === this.ctl) { this.closeAll(); this.h.onResume(); } }
-  closeAll() { this.stack = []; [this.menu, this.pause, this.set, this.ctl, this.end].forEach((e) => e.classList.remove('show')); padNav.setActive(null); }
+  back() { if (this.howtoCb) { const cb = this.howtoCb; this.howtoCb = null; this.closeAll(); cb(); return; } if (this.stack.length > 1) { this.stack.pop(); this.show(this.stack[this.stack.length - 1]); } else if (this.stack[0] === this.pause || this.stack[0] === this.ctl || this.stack[0] === this.journal) { this.closeAll(); this.h.onResume(); } }
+  closeAll() { this.stack = []; [this.menu, this.pause, this.set, this.ctl, this.end, this.journal].forEach((e) => e.classList.remove('show')); padNav.setActive(null); }
   showTitle() { this.stack = [this.menu]; this.show(this.menu); }
   showPause() { this.stack = [this.pause]; this.show(this.pause); }
   showEnd(title: string, text: string, stats: string) { $('#end-title').textContent = title; $('#end-text').textContent = text; $('#end-stats').textContent = stats; this.stack = [this.end]; this.show(this.end); }
@@ -288,7 +287,14 @@ export class Menus {
   zoneCard(name: string, objective: string) { this.zoneEl.innerHTML = `${name}<small>${objective}</small>`; this.zoneEl.classList.remove('show'); void this.zoneEl.offsetWidth; this.zoneEl.classList.add('show'); }
   setHealth(frac: number, show: boolean) { this.hud.classList.toggle('show', show); this.hud.classList.toggle('low', frac < 0.3); ($('.fill', this.hud) as HTMLElement).style.width = `${Math.max(0, frac) * 100}%`; }
   setPressure(v: number) { this.pressure.style.opacity = String(Math.max(0, Math.min(1, v))); }
-  blackout(on: boolean) { this.fade.style.opacity = on ? '1' : '0'; }
+  blackout(on: boolean, text = '') { this.fade.innerHTML = text ? `<div class="fw">${text.replace(/\n/g, '<br>')}</div>` : ''; this.fade.style.opacity = on ? '1' : '0'; }
+  setJourney(frac: number, lit: boolean[], echoes: string) { ($('.fill', this.journeyEl) as HTMLElement).style.width = `${Math.max(0, Math.min(1, frac)) * 100}%`; const pips = $('.pips', this.journeyEl); if (pips.children.length !== lit.length) pips.innerHTML = lit.map(() => '<i></i>').join(''); lit.forEach((l, i) => (pips.children[i] as HTMLElement).classList.toggle('on', l)); $('.cnt', this.journeyEl).textContent = echoes; this.journeyEl.classList.toggle('show', true); }
+  echoCaption(title: string, text: string) { this.echoEl.innerHTML = `<b>ECHO · ${title}</b>${text}`; this.echoEl.classList.remove('show'); void this.echoEl.offsetWidth; this.echoEl.classList.add('show'); }
+  showJournal(echoes: { title: string; text: string; got: boolean }[], npcs: { name: string; trust: number; color: string }[], memory: string[], codex: string) {
+    $('.jl', this.journal).innerHTML = `<h3>ECHOES ${echoes.filter((e) => e.got).length}/${echoes.length}</h3>` + echoes.map((e) => e.got ? `<div class="eg"><b>${e.title}</b>${e.text}</div>` : '<div class="eg lock"><b>• • •</b>Not yet found.</div>').join('');
+    $('.jr', this.journal).innerHTML = '<h3>WHAT THEY REMEMBER</h3>' + npcs.map((n) => `<div class="tr"><span>${n.name}</span><span class="meter"><i style="width:${n.trust}%"></i></span><span>${n.trust}</span></div>`).join('') + `<div class="mem">${memory.length ? memory.map((m) => `<p>${m.replace(/[<>&]/g, '')}</p>`).join('') : '<p class="hint">Nothing yet. Speak to someone.</p>'}</div><p class="hint">${codex}</p>`;
+    this.echoEl.classList.remove('show'); this.stack = [this.journal]; this.show(this.journal);
+  }
   private toastT = 0;
   toast(t: string) { this.toastEl.textContent = t; this.toastEl.style.display = 'block'; clearTimeout(this.toastT); this.toastT = window.setTimeout(() => (this.toastEl.style.display = 'none'), 2800); }
 }

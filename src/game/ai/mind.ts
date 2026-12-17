@@ -1,6 +1,7 @@
 // NPC "Mind" per the WoxHack 9.11 blueprint: persona + secret + live telemetry + SHARED WORLD MEMORY -> structured JSON
 // {dialogue, emotion, trust_delta, world_action, memory_entry}. Cloud LLM (OpenRouter free models, proxied) -> offline brain fallback.
 import data from '../../content/npcs.json';
+import story from '../../content/story.json';
 import { settings } from '../settings';
 
 export type Emotion = 'cynical' | 'panicked' | 'respectful' | 'hostile' | 'inspired';
@@ -215,9 +216,9 @@ export function arbiterVerdict(answer: string, ctx: { trusts: Record<string, num
   const avg = (Object.values(ctx.trusts).reduce((a, b) => a + b, 0) / Math.max(1, Object.keys(ctx.trusts).length));
   const a = answer.toLowerCase(); const authentic = (/ribbon|promise|her\b|sister|remember|friend|help|together|ones who|not alone|three years/.test(a) ? 1 : 0) + (a.split(/\s+/).length >= 10 ? 1 : 0);
   const score = avg + authentic * 10 - threats * 12 - ctx.deaths * 1.2;
-  if (ctx.deaths >= 14 || ctx.idleSeconds > 90) return { ending: 'C', score, title: 'ONE BELL TOO LATE', text: 'The seal shatters and you break through, but the bell has already tolled. She is falling into the rift, and without a second of hesitation, you dive straight back in after her.' };
-  if (threats >= 2 || score < 25) return { ending: 'B', score, title: 'THE PRICE OF SPEED', text: 'You make it back in time and cut her free, tearing through the Wardens alone. But your eyes have turned cold. You survived the Afterworld by becoming as merciless as the people who threw you in.' };
-  return { ending: 'A', score, title: 'THE UNBROKEN OATH', text: 'You land between her and the Lead Warden, the red ribbon snapping in the wind, white eyes burning through the rain. The masked crowd murmurs for the first time in centuries. You raise the chipped blade: "You missed one."' };
+  if (ctx.deaths >= 14 || ctx.idleSeconds > 90) return { ending: 'C', score, ...story.endings.C };
+  if (threats >= 2 || score < 25) return { ending: 'B', score, ...story.endings.B };
+  return { ending: 'A', score, ...story.endings.A };
 }
 
 const minds = new Map<string, Mind>();

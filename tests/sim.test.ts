@@ -3,7 +3,7 @@ import { Level, freshSnapshot } from '../src/game/sim/level';
 import { severance } from '../src/game/levels/severance';
 import type { Actions } from '../src/game/systems/input';
 
-const base = (): Actions => ({ x: 0, down: false, up: false, hop: false, interactHeld: false, grabHeld: false, throwPressed: false, aimStick: null, jumpHeld: false, jumpPressed: false, jumpReleased: false, attackPressed: false, interactPressed: false, commandPressed: false, pausePressed: false, inspectorPressed: false, helpPressed: false, aim: null });
+const base = (): Actions => ({ x: 0, down: false, up: false, hop: false, interactHeld: false, grabHeld: false, throwPressed: false, aimStick: null, jumpHeld: false, jumpPressed: false, jumpReleased: false, attackPressed: false, interactPressed: false, commandPressed: false, pausePressed: false, inspectorPressed: false, helpPressed: false, journalPressed: false, aim: null });
 let L = new Level(severance, freshSnapshot());
 let jh = false, deaths = 0; const cp: string[] = [];
 function press(a: Partial<Actions>) { const x = { ...base(), ...a }; x.jumpPressed = !!x.jumpHeld && !jh; x.jumpReleased = !x.jumpHeld && jh; x.hop = x.jumpPressed && !x.up; jh = !!x.jumpHeld; L.step(x); for (const e of L.events.splice(0)) if (e.t === 'die') { deaths++; cp.push(`die(${e.cause})@${L.boy.pos.x.toFixed(0)}`); } if (deaths > 8) throw new Error('too many deaths: ' + cp.join(' ')); if (L.needsRespawn) { const f = { ...L.flags }; L = new Level(severance, L.snapshot(), f); } }

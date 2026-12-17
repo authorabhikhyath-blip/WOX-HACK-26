@@ -10,6 +10,10 @@ export const severance: LevelDef = {
     { pts: [[35, G], [176, G]] },                       // after the Ash Bridge: gate, bells, wind
     { pts: [[194, G], [264, G]] },                      // beyond the chasm: Sera, the Seal
   ],
+  echoes: [
+    { id: 'e1', x: 7.4 }, { id: 'e2', x: 22.5, y: G - 2.0 }, { id: 'e3', x: 47 }, { id: 'e4', x: 74 },
+    { id: 'e5', x: 108 }, { id: 'e6', x: 152 }, { id: 'e7', x: 205 }, { id: 'e8', x: 243 },
+  ],
   blocks: [{ x: 9.5, w: 0.7, h: 0.95 }],                // TEACH: a low wall you must jump (hold jump = higher)
   shards: [                                             // Memory Shards: shatter if you linger
     { id: 'a1', x: 17, y: G, w: 3.4, group: 'main' }, { id: 'a2', x: 22.5, y: G - 0.7, w: 3.2, group: 'main' },

@@ -1,6 +1,11 @@
 import { Graphics } from 'pixi.js';
 
+export interface Skel { hip: { x: number; y: number }; sh: { x: number; y: number }; head: { x: number; y: number }; legs: { hip: { x: number; y: number }; knee: { x: number; y: number }; foot: { x: number; y: number } }[]; arms: { sh: { x: number; y: number }; el: { x: number; y: number }; hand: { x: number; y: number } }[]; blade: { a: { x: number; y: number }; b: { x: number; y: number } } | null; headR: number }
+/** A Graphics stand-in that ignores all drawing: lets the rig compute joints for sprite-based skins without painting polygons. */
+export const NullG: any = new Proxy({}, { get: () => (..._a: unknown[]) => NullG });
+
 export interface Pose {
+  skel?: Skel;
   x: number; y: number;               // feet position (world metres, y down)
   facing: 1 | -1; scale?: number;
   phase?: number; speed?: number;     // gait
@@ -37,10 +42,11 @@ export function drawFigure(g: Graphics, o: Pose): { head: { x: number; y: number
     if (crouch > 0.5) return i === 0 ? P(o.x + f * 0.2 * s, ground) : P(o.x - f * 0.14 * s, ground);
     const p2 = ph + i * Math.PI; return P(o.x + Math.sin(p2) * 0.3 * sp * s * f + (sp < 0.1 ? (i ? -0.07 : 0.07) * s : 0), ground - Math.max(0, Math.cos(p2)) * 0.15 * sp * s);
   };
-  for (let i = 1; i >= 0; i--) { const foot = mkFoot(i); const knee = ik(hip, foot, legL, legL, f); limb(g, hip, knee, 0.1 * s, 0.075 * s, col, al); limb(g, knee, foot, 0.075 * s, 0.05 * s, col, al); g.poly([foot.x - 0.04 * s, foot.y + 0.01, foot.x + f * 0.13 * s, foot.y + 0.01, foot.x + f * 0.12 * s, foot.y - 0.03 * s, foot.x - 0.04 * s, foot.y - 0.04 * s]).fill({ color: col, alpha: al }); }
+  for (let i = 1; i >= 0; i--) { const foot = mkFoot(i); const knee = ik(hip, foot, legL, legL, f); o.skel?.legs.push({ hip, knee, foot }); limb(g, hip, knee, 0.1 * s, 0.075 * s, col, al); limb(g, knee, foot, 0.075 * s, 0.05 * s, col, al); g.poly([foot.x - 0.04 * s, foot.y + 0.01, foot.x + f * 0.13 * s, foot.y + 0.01, foot.x + f * 0.12 * s, foot.y - 0.03 * s, foot.x - 0.04 * s, foot.y - 0.04 * s]).fill({ color: col, alpha: al }); }
   // cloak (long coat / hood) drawn behind torso
   if (o.cloak) { const c = o.cloak; const sway = Math.sin(t * 1.4) * 0.03 + (-f * sp * 0.15); g.poly([sh.x - 0.12 * s, sh.y, sh.x + 0.12 * s, sh.y, hip.x + 0.2 * s * c + sway, o.y - 0.02, hip.x - 0.2 * s * c + sway, o.y - 0.02]).fill({ color: col, alpha: al }); }
   // torso
+  if (o.skel) { o.skel.hip = hip; o.skel.sh = sh; o.skel.head = head; o.skel.headR = 0.115 * s; }
   limb(g, hip, sh, 0.19 * s, 0.22 * s, col, al);
   // arms
   const shoulder = P(sh.x, sh.y + 0.03 * s); const armL = 0.24 * s;
@@ -55,11 +61,11 @@ export function drawFigure(g: Graphics, o: Pose): { head: { x: number; y: number
   };
   let tip: { x: number; y: number } | null = null; let hand0: { x: number; y: number } | null = null;
   for (let i = 1; i >= 0; i--) {
-    if (o.oneArm && i === 1) continue; const hand = mkHand(i); if (i === 0) hand0 = hand; const el = ik(shoulder, hand, armL, armL, -f); limb(g, shoulder, el, 0.065 * s, 0.05 * s, col, al); limb(g, el, hand, 0.05 * s, 0.04 * s, col, al);
+    if (o.oneArm && i === 1) continue; const hand = mkHand(i); if (i === 0) hand0 = hand; const el = ik(shoulder, hand, armL, armL, -f); o.skel?.arms.push({ sh: shoulder, el, hand }); limb(g, shoulder, el, 0.065 * s, 0.05 * s, col, al); limb(g, el, hand, 0.05 * s, 0.04 * s, col, al);
     if (i === 0 && o.blade) { // chipped blade
       let dir: { x: number; y: number };
       if (o.swing !== undefined && o.swing >= 0) dir = { x: hand.x - shoulder.x, y: hand.y - shoulder.y }; else if (o.stab) dir = { x: 0.15 * f, y: 1 }; else if (o.dash) dir = { x: f, y: 0.05 }; else dir = { x: f * 0.7, y: 0.45 };
-      const l = Math.hypot(dir.x, dir.y) || 1; dir = { x: dir.x / l, y: dir.y / l }; const bl = 0.85 * s; tip = P(hand.x + dir.x * bl, hand.y + dir.y * bl);
+      const l = Math.hypot(dir.x, dir.y) || 1; dir = { x: dir.x / l, y: dir.y / l }; const bl = 0.85 * s; tip = P(hand.x + dir.x * bl, hand.y + dir.y * bl); if (o.skel) o.skel.blade = { a: hand, b: tip };
       limb(g, hand, tip, 0.045 * s, 0.015 * s, 0x000000, al);
       g.poly([hand.x + dir.x * bl * 0.5 - dir.y * 0.03 * s, hand.y + dir.y * bl * 0.5 + dir.x * 0.03 * s, hand.x + dir.x * bl * 0.62 - dir.y * 0.005, hand.y + dir.y * bl * 0.62 + dir.x * 0.005, hand.x + dir.x * bl * 0.5, hand.y + dir.y * bl * 0.5]).fill({ color: 0x555555, alpha: 0.9 });
     }

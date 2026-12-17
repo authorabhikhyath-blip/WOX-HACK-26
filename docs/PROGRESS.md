@@ -54,7 +54,29 @@ Controls are taught at the moment they are needed, as a two-word label with keyc
 | ![title](screenshots/01_title.jpg) | Title screen. |
 | ![prologue](screenshots/03_prologue_the_ribbon.jpg) | Prologue cinematic (the ribbon). |
 
-## What was added in this polish pass (and the reference behind each)
+## 5. Engagement & psychology upgrades (this pass)
+Rationale and sources for each: **[PSYCHOLOGY.md](PSYCHOLOGY.md)**.
+
+| | |
+|---|---|
+| ![echo](screenshots/31_echo_found_memory_fragment.jpg) | **Echoes**: 8 hidden memory fragments (the white diamond). Collecting shows a whisper of lore. Curiosity and collection, with one on a crumbling shard for the bold. |
+| ![journal](screenshots/32_echoes_and_memories_journal.jpg) | **Echoes & memories** journal (`Tab`): found Echoes, each NPC's **trust**, and what they remember about you (relatedness). Unfound slots stay as "• • •". |
+| ![journey](screenshots/33_journey_bar_and_echo_count_in_play.jpg) | **Journey bar** with lantern pips (goal-gradient): you always see how far you are. The Unmaking meter (bottom-right) shows the threat. |
+| ![whisper](screenshots/35_death_whisper_supportive_not_punishing.jpg) | **Death whispers**: supportive, matched to how you died, and they say when you got *further than before*. After repeated deaths in a segment, **adaptive help** quietly slows the static. |
+| ![shaders](screenshots/34_free_shaders_godrays_and_glitching_unmaking.jpg) | **Free shader effects** (pixi-filters): volumetric godrays on the backdrop, and the Unmaking's edge **glitches and tears** (more as it nears). |
+| ![shock](screenshots/40_seal_hit_shockwave_shader.jpg) | **Shockwave shader** ripples through the scene when you strike the Seal. (Dash also gets a zoom-blur.) Toggle all in Settings → *Advanced light & glitch FX*. |
+
+### Drop-in character styles (for the creative dev's art)
+Switch live with **F3** or Settings → Character style. The same animated hero in four looks:
+
+| | | | |
+|---|---|---|---|
+| ![procedural](screenshots/36_character_style_procedural.jpg) | ![chalk](screenshots/37_character_style_chalk.jpg) | ![ghost](screenshots/38_character_style_ghost.jpg) | ![frames](screenshots/39_character_style_frames.jpg) |
+| built-in silhouette | chalk outline (sample, *parts* mode) | ghost white (sample, *parts* mode) | frames template (also swaps Vane for an NPC image) |
+
+How to deliver art: **[SKINS.md](SKINS.md)**. Story content: **[CONTENT_GUIDE.md](CONTENT_GUIDE.md)**. Free resources: **[RESOURCES.md](RESOURCES.md)**.
+
+## What was added in the earlier polish pass (and the reference behind each)
 | Polish | Rule applied | Source |
 |---|---|---|
 | Hit-stop table (3 / 4 / 6 / 9 frames, capped per second) | Duration scales with magnitude; stacked hit-stop makes controls laggy | Game-feel & juice guide (Sakurai; Lin et al. 2022) |

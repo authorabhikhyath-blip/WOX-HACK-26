@@ -7,7 +7,7 @@ export type BoyState = 'idle' | 'run' | 'air' | 'grab' | 'rope' | 'swing' | 'hur
 export class Boy {
   body: planck.Body;
   feet = 0; facing: 1 | -1 = 1; state: BoyState = 'idle';
-  hp = 100; maxHp = 100; invuln = 0; hurtT = 0; dead = false;
+  dmgScale = 1; hp = 100; maxHp = 100; invuln = 0; hurtT = 0; dead = false;
   coyote = 0; buffer = 0; swingT = 0; swingHit = new Set<unknown>(); throwT = 0;
   hasBlade = false; rocks = 0; dashT = 0; dashCd = 0; prevGrab = false; airDash = true; crouching = false; windPush = 0; invincible = 0; grabJoint: planck.Joint | null = null; grabbed: planck.Body | null = null;
   rope: Rope | null = null; ropeJoint: planck.Joint | null = null; ropeIdx = 0; ropeCd = 0; ropeLen = 0;
@@ -36,7 +36,7 @@ export class Boy {
   damage(amount: number, fromX: number, lethal = false, cause = 'hurt') {
     if (this.dead) return false;
     if (!lethal && (this.invuln > 0 || this.dashT > 0)) return false;
-    this.hp = lethal ? 0 : Math.max(0, this.hp - amount); this.invuln = TUNE.invuln; this.hurtT = 0.28;
+    this.hp = lethal ? 0 : Math.max(0, this.hp - amount * this.dmgScale); this.invuln = TUNE.invuln; this.hurtT = 0.28;
     this.events.push({ t: 'hurt', amount: lethal ? 100 : amount });
     this.releaseGrab(); this.releaseRope(false);
     const dir = this.pos.x < fromX ? -1 : 1; const v = this.body.getLinearVelocity();
