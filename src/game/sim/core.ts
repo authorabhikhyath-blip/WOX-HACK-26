@@ -19,9 +19,9 @@ export const TUNE = {
 
 export type SimEvent =
   | { t: 'land'; v: number } | { t: 'jump' } | { t: 'step'; mat: string } | { t: 'hurt'; amount: number } | { t: 'die'; cause: string }
-  | { t: 'swing' } | { t: 'hit'; who: string } | { t: 'dash' } | { t: 'pickup'; what: string } | { t: 'lantern'; id: number }
+  | { t: 'swing' } | { t: 'hit'; who: string; x?: number; y?: number } | { t: 'dash' } | { t: 'pickup'; what: string } | { t: 'lantern'; id: number }
   | { t: 'rope' } | { t: 'grab' } | { t: 'chime' } | { t: 'shatter' } | { t: 'gate' } | { t: 'maskWrong' } | { t: 'maskRight' } | { t: 'bridge'; state: string }
-  | { t: 'rubble' } | { t: 'wind' } | { t: 'kill'; who: string } | { t: 'growl'; who: string } | { t: 'wave' } | { t: 'sealHit'; left: number }
+  | { t: 'rubble' } | { t: 'wind' } | { t: 'kill'; who: string; x?: number; y?: number } | { t: 'growl'; who: string } | { t: 'wave' } | { t: 'sealHit'; left: number }
   | { t: 'bossStart' } | { t: 'bossIntro' } | { t: 'arbiter' } | { t: 'zone'; name: string } | { t: 'wallHit' } | { t: 'thud'; v: number };
 
 export function makeWorld() {

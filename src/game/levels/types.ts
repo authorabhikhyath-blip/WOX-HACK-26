@@ -5,6 +5,7 @@ export interface WindDef { x0: number; x1: number; period: number; duty: number 
 export interface LevelDef {
   spawn: Pt; killY: number;
   ground: { pts: Pt[] }[];
+  blocks: { x: number; w: number; h: number }[];   // low static obstacles (teach the jump)
   shards: ShardDef[]; bells: BellDef[]; winds: WindDef[];
   stalkers: { id: string; x: number; range: number }[];
   lanterns: { x: number }[];                       // index = checkpoint id

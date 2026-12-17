@@ -10,6 +10,7 @@ export const severance: LevelDef = {
     { pts: [[35, G], [176, G]] },                       // after the Ash Bridge: gate, bells, wind
     { pts: [[194, G], [264, G]] },                      // beyond the chasm: Sera, the Seal
   ],
+  blocks: [{ x: 9.5, w: 0.7, h: 0.95 }],                // TEACH: a low wall you must jump (hold jump = higher)
   shards: [                                             // Memory Shards: shatter if you linger
     { id: 'a1', x: 17, y: G, w: 3.4, group: 'main' }, { id: 'a2', x: 22.5, y: G - 0.7, w: 3.2, group: 'main' },
     { id: 'a3', x: 28, y: G, w: 3.2, group: 'main' }, { id: 'a4', x: 32.2, y: G - 0.4, w: 3.0, group: 'main' },
@@ -27,7 +28,7 @@ export const severance: LevelDef = {
     { id: 's3', x: 118, range: 4 }, { id: 's4', x: 150, range: 4 }, { id: 's5', x: 226, range: 4 },
   ],
   lanterns: [{ x: 2 }, { x: 72 }, { x: 99 }, { x: 140 }, { x: 170 }, { x: 207 }, { x: 236 }],
-  blade: { x: 9 },
+  blade: { x: 41 },                                       // found AFTER the crossing: move -> jump -> (test) shards -> blade -> stalkers
   gate: { x: 92.5, masks: [87.2, 88.8, 90.4] },          // Puzzle 1: only Vane knows which mask
   bridge: { x0: 176, x1: 194, plateX: 174.2, marrowX: 196.5 },   // Puzzle 2: the Weight of Trust
   rubbleZone: [166, 176],

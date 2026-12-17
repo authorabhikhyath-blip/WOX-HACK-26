@@ -1,6 +1,8 @@
 import { Application, Container, Graphics, Sprite, TilingSprite, NoiseFilter, ColorMatrixFilter } from 'pixi.js';
 import { buildBackdrop, Backdrop, makeGlow, makeVignette, makeBeam, rng } from './art';
 import { drawFigure, drawEyes } from './rig';
+import { Fx, Spring } from './fx';
+import type { SimEvent } from '../sim/core';
 import type { Level } from '../sim/level';
 import type { LevelDef } from '../levels/types';
 import { settings } from '../settings';
@@ -15,11 +17,11 @@ export class WorldView {
   root = new Container(); world = new Container(); stat = new Graphics(); dyn = new Graphics(); glowLayer = new Container(); beams = new Container();
   sky!: Sprite; far!: TilingSprite; mid!: TilingSprite; fogA!: TilingSprite; fogB!: TilingSprite; fg!: TilingSprite; hang!: TilingSprite; vignette!: Sprite;
   glow = makeGlow(); beamTex = makeBeam(); glows: Sprite[] = []; backdrop?: Backdrop; W = 0; H = 0; S = 1; t = 0; noise = new NoiseFilter({ noise: 0.25, seed: 1 }); grey = new ColorMatrixFilter();
-  accent = 0xffffff; lightLevel = 1;
+  accent = 0xffffff; lightLevel = 1; fx = new Fx(); heroG = new Graphics(); squash = new Spring(0, 220, 14); speedS = new Spring(0, 90, 15); leanS = new Spring(0, 80, 12); crouchS = new Spring(0, 70, 13); slash = { t: 99, facing: 1 as 1 | -1, x: 0, y: 0 }; trail: { x: number; y: number; f: 1 | -1; t: number }[] = []; wakeT = 0;
 
   constructor(public app: Application, public def: LevelDef) {
     this.root.addChild(this.world);
-    this.world.addChild(this.stat, this.dyn, this.glowLayer);
+    this.world.addChild(this.stat, this.dyn, this.heroG, this.glowLayer);
     this.grey.matrix = [0.299, 0.587, 0.114, 0, 0, 0.299, 0.587, 0.114, 0, 0, 0.299, 0.587, 0.114, 0, 0, 0, 0, 0, 1, 0];
     this.buildStatic();
   }
@@ -77,6 +79,29 @@ export class WorldView {
     s.visible = true; s.position.set(x, y); s.width = s.height = size; s.alpha = alpha;
   }
 
+  /** Turn sim events into particles / squash impulses. */
+  handle(e: SimEvent, L: Level) {
+    const b = L.boy; const gx = b.pos.x, gy = b.pos.y + 0.64;
+    switch (e.t) {
+      case 'land': if (e.v > 2) { this.fx.dust(gx, gy, Math.min(10, 3 + Math.floor(e.v * 0.6)), 0, 1 + Math.min(1, e.v / 12)); this.squash.kick(Math.min(7, e.v * 0.55)); } break;
+      case 'jump': this.fx.dust(gx, gy, 4, -b.facing * 0.4, 0.8); this.squash.kick(-3.2); break;
+      case 'step': this.fx.dust(gx - b.facing * 0.15, gy, 1, -b.facing * 0.3, 0.5); break;
+      case 'dash': this.fx.streak(gx, gy - 0.1, b.facing); this.fx.dust(gx, gy, 5, -b.facing, 1.2); this.squash.kick(-4); break;
+      case 'hit': if (e.x !== undefined) this.fx.sparks(e.x, e.y ?? gy - 0.6, b.facing, 10); break;
+      case 'kill': if (e.x !== undefined) { this.fx.sparks(e.x, e.y ?? gy - 0.6, b.facing, 14); this.fx.ash(e.x, (e.y ?? gy) + 0.3, 14); } break;
+      case 'die': this.fx.ash(b.pos.x, b.pos.y + 0.2, 34); this.fx.ring(b.pos.x, b.pos.y - 0.4, 2.6); break;
+      case 'hurt': this.squash.kick(5); this.fx.sparks(b.pos.x, b.pos.y - 0.3, -b.facing, 6); break;
+      case 'lantern': { const ln = L.def.lanterns[L.lantern]; this.fx.ring(ln.x, L.def.ground[0].pts[0][1] - 3.2, 5); this.fx.ring(ln.x, L.def.ground[0].pts[0][1] - 3.2, 3); break; }
+      case 'sealHit': this.fx.ring(L.def.boss.sealX, L.def.ground[0].pts[0][1] - 4.5, 6); this.fx.sparks(L.def.boss.sealX, L.def.ground[0].pts[0][1] - 2, -1, 18); break;
+      case 'shatter': this.fx.dust(b.pos.x, gy + 0.2, 12, 0, 1.6); break;
+      case 'swing': this.slash = { t: 0, facing: b.facing, x: 0, y: 0 }; break;
+      case 'pickup': this.fx.ring(b.pos.x, b.pos.y - 0.3, 2.4); break;
+      case 'bridge': if (e.state === 'open') this.fx.dust(L.def.bridge.x1, gy, 14, 0, 1.5); break;
+      case 'rubble': this.fx.dust(b.pos.x + (Math.random() - 0.5) * 3, gy, 8, 0, 1.4); break;
+    }
+  }
+  wake() { this.crouchS.x = 1.7; this.crouchS.v = 0; this.leanS.x = -0.5; this.wakeT = this.t + 1.6; }
+
   // ------------------------------------------------------------------ per-frame update
   update(L: Level, cam: Cam, dt: number, talking: string | null, hint: { wallGap: number }) {
     this.t += dt; const t = this.t; const W = this.W, H = this.H; const S = this.S * cam.zoom; const g = this.dyn; g.clear(); let gi = 0; this.glows.forEach((s) => (s.visible = false));
@@ -118,10 +143,13 @@ export class WorldView {
     const gt = L.def.gate; const gY = L.def.ground[1].pts[0][1]; const fade = L.flags.gateOpen ? 0.25 : 1;
     gt.masks.forEach((mx, i) => { g.ellipse(mx, gY - 3.6, 0.52, 0.72).fill({ color: 0xe6e6e6, alpha: fade }); g.ellipse(mx - 0.17, gY - 3.7, 0.09, 0.04).fill({ color: 0x000000, alpha: 0.7 * fade }); g.ellipse(mx + 0.17, gY - 3.7, 0.09, 0.04).fill({ color: 0x000000, alpha: 0.7 * fade }); if (!L.flags.gateOpen && Math.abs(L.boy.pos.x - mx) < 0.9) this.glowAt(gi++, mx, gY - 3.6, 3.2, 0.5); void i; });
     if (L.gateBody) { const gp = L.gateBody.getPosition(); g.rect(gp.x - 0.6, gp.y - 4.6, 1.2, 9.2).fill(0x000000); g.rect(gp.x - 0.35, gp.y - 4.2, 0.7, 8.4).fill({ color: 0x151515, alpha: 1 }); }
-    // --- bells (pendulum)
-    for (const b of L.bells) { const a = b.ang; g.moveTo(b.x, b.y - 14).lineTo(b.x, b.y).stroke({ width: 0.06, color: 0x000000 }); g.circle(b.x, b.y, 0.18).fill(0x000000);
-      g.moveTo(b.x, b.y).lineTo(b.px, b.py - 1.0).stroke({ width: 0.07, color: 0x000000 }); const ca = Math.cos(a), sa = Math.sin(a); const tr = (x: number, y: number): [number, number] => [b.px + x * ca - y * sa, b.py + x * sa + y * ca];
-      const pts = [tr(-1.1, 1.0), tr(-0.95, 0.2), tr(-0.35, -0.75), tr(0.35, -0.75), tr(0.95, 0.2), tr(1.1, 1.0), tr(0, 1.2)].flatMap((p) => p); g.poly(pts).fill(0x000000); const l1 = tr(-0.5, 0.4), l2 = tr(-0.7, 0.85); g.moveTo(l1[0], l1[1]).lineTo(l2[0], l2[1]).stroke({ width: 0.04, color: 0x777777, alpha: 0.6 }); }
+    // --- bells (pendulum): iron bell on a chain with crown loop, flared lip, clapper and a faint rim light
+    for (const b of L.bells) { const a = b.ang; const ca = Math.cos(a), sa = Math.sin(a); const tr = (x: number, y: number): [number, number] => [b.px + x * ca - y * sa, b.py + x * sa + y * ca];
+      g.moveTo(b.x, b.y - 14).lineTo(b.x, b.y).stroke({ width: 0.06, color: 0x000000 }); g.circle(b.x, b.y, 0.18).fill(0x000000);
+      const crown = tr(0, -1.06); g.moveTo(b.x, b.y).lineTo(crown[0], crown[1]).stroke({ width: 0.07, color: 0x000000 });
+      const R: [number, number][] = [[0.14, -1.0], [0.3, -0.88], [0.42, -0.55], [0.5, -0.15], [0.62, 0.3], [0.86, 0.72], [1.02, 0.96], [1.12, 1.07]];
+      const pts = [...R.map(([x, y]) => tr(x, y)), ...R.slice().reverse().map(([x, y]) => tr(-x, y))].flatMap((p) => p); g.poly(pts).fill(0x000000);
+      const c1 = tr(0, 1.22); g.circle(c1[0], c1[1], 0.15).fill(0x000000); const h0 = tr(-0.4, -0.5), h1 = tr(-0.62, 0.55), h2 = tr(-0.95, 0.98); g.moveTo(h0[0], h0[1]).lineTo(h1[0], h1[1]).lineTo(h2[0], h2[1]).stroke({ width: 0.035, color: 0x8a8a8a, alpha: 0.6 }); }
     // --- wind streaks
     if (L.windActive) { const w = L.def.winds[0]; const r2 = rng(5); for (let i = 0; i < 40; i++) { const x = ((r2() * 40 - t * (22 + r2() * 12)) % 40 + 40) % 40 + cam.x - 20; const y = gy0 - 0.4 - r2() * 8; g.moveTo(x, y).lineTo(x + 1.4 + r2() * 1.6, y + 0.03).stroke({ width: 0.03, color: 0xffffff, alpha: 0.3 + r2() * 0.3 }); } void w; }
     // --- rubble
@@ -132,9 +160,9 @@ export class WorldView {
     // --- NPCs
     const talkingId = talking; const bx = L.boy.pos.x;
     for (const n of L.def.npcs) { const ny = gy0; const near = Math.abs(bx - n.x) < n.talkRange; const faceR: 1 | -1 = bx > n.x ? 1 : -1; const tk = talkingId === n.id;
-      if (n.id === 'vane' && !L.flags.gateOpen || n.id === 'vane') { const o = drawFigure(g, { x: n.x, y: ny, facing: faceR, t, hunch: 0.8, oneArm: true, cloak: 0.9, hood: 0.8, talk: tk, stab: false, blade: false, color: 0x000000 }); drawEyes(g, o.head, faceR, 1, 0.8); this.glowAt(gi++, o.head.x, o.head.y, 0.9, 0.6); g.moveTo(n.x + 0.2, ny - 0.5).lineTo(n.x + 0.7, ny - 0.15).stroke({ width: 0.03, color: 0x888888, alpha: 0.8 }); }
-      else if (n.id === 'marrow') { const holding = L.marrow.holding && !L.flags.bridgeOpen; const o = drawFigure(g, { x: n.x, y: ny, facing: -1, t, hunch: 1, scale: 0.92, hood: 0.7, cloak: 0.6, hold: holding, speed: L.marrow.failed ? 0 : 0, talk: tk, color: 0x000000 }); if (!L.marrow.failed) { drawEyes(g, o.head, -1, 0.92, 0.9); this.glowAt(gi++, o.head.x, o.head.y, 0.8, 0.6 + Math.sin(t * 12) * 0.2); } }
-      else if (n.id === 'sera') { const o = drawFigure(g, { x: n.x, y: ny, facing: faceR, t, scale: 1.05, cloak: 1.2, hood: 0, blindfold: true, talk: tk, color: 0x000000 }); void o; const rr3 = rng(31); for (let i = 0; i < 9; i++) { const rx = n.x - 3.2 + i * 0.8; g.moveTo(rx, ny - 0.04).lineTo(rx + 0.25, ny - 0.04 - rr3() * 0.12).lineTo(rx + 0.5, ny - 0.04).stroke({ width: 0.04, color: this.accent, alpha: 0.5 + Math.sin(t * 2 + i) * 0.25 }); } this.glowAt(gi++, n.x - 1.2, ny - 0.1, 5, 0.25); }
+      if (n.id === 'vane' && !L.flags.gateOpen || n.id === 'vane') { const o = drawFigure(g, { x: n.x, y: ny, facing: faceR, t, lean: Math.sin(t * 0.7) * 0.04, hunch: 0.8 + Math.sin(t * 0.5) * 0.1, oneArm: true, cloak: 0.9, hood: 0.8, talk: tk, stab: false, blade: false, color: 0x000000 }); drawEyes(g, o.head, faceR, 1, 0.8); this.glowAt(gi++, o.head.x, o.head.y, 0.9, 0.6); g.moveTo(n.x + 0.2, ny - 0.5).lineTo(n.x + 0.7, ny - 0.15).stroke({ width: 0.03, color: 0x888888, alpha: 0.8 }); }
+      else if (n.id === 'marrow') { const holding = L.marrow.holding && !L.flags.bridgeOpen; const jit = L.marrow.failed ? 0 : (Math.sin(t * 23) + Math.sin(t * 31)) * 0.012; const o = drawFigure(g, { x: n.x + jit, y: ny, facing: -1, t, lean: jit * 2, hunch: 1, scale: 0.92, hood: 0.7, cloak: 0.6, hold: holding, speed: L.marrow.failed ? 0 : 0, talk: tk, color: 0x000000 }); if (!L.marrow.failed) { drawEyes(g, o.head, -1, 0.92, 0.9); this.glowAt(gi++, o.head.x, o.head.y, 0.8, 0.6 + Math.sin(t * 12) * 0.2); } }
+      else if (n.id === 'sera') { const o = drawFigure(g, { x: n.x, y: ny, facing: faceR, t, scale: 1.05, cloak: 1.2, hood: 0, blindfold: true, talk: tk || Math.floor(t / 2.6) % 2 === 0, color: 0x000000 }); void o; const rr3 = rng(31); for (let i = 0; i < 9; i++) { const rx = n.x - 3.2 + i * 0.8; g.moveTo(rx, ny - 0.04).lineTo(rx + 0.25, ny - 0.04 - rr3() * 0.12).lineTo(rx + 0.5, ny - 0.04).stroke({ width: 0.04, color: this.accent, alpha: 0.5 + Math.sin(t * 2 + i) * 0.25 }); } this.glowAt(gi++, n.x - 1.2, ny - 0.1, 5, 0.25); }
       else if (n.id === 'discard') { this.drawDiscard(g, L, n.x, ny, t, gi); gi += 0; }
       void near; }
     // --- boss waves & seal
@@ -142,18 +170,30 @@ export class WorldView {
     if (sealOn || L.boss.flash > 0) { const hh = 9; g.poly([bs.sealX, ssy - hh, bs.sealX + 0.45, ssy - hh * 0.55, bs.sealX + 0.1, ssy - hh * 0.25, bs.sealX + 0.5, ssy, bs.sealX - 0.4, ssy, bs.sealX - 0.05, ssy - hh * 0.35, bs.sealX - 0.5, ssy - hh * 0.6]).fill({ color: flash > 0 ? 0xffffff : this.accent, alpha: 0.95 }); this.glowAt(gi++, bs.sealX, ssy - 4.5, 14, 0.75 + flash);
       if (L.boss.active && L.boss.shield > 0) { g.circle(bs.sealX, ssy - 4.5, 3.4 + Math.sin(t * 4) * 0.1).fill({ color: 0xffffff, alpha: 0.08 }); g.circle(bs.sealX, ssy - 4.5, 3.4).stroke({ width: 0.05, color: 0xffffff, alpha: 0.6 }); } }
     for (const w of L.waves) { g.poly([w.x - 0.55, gy0, w.x - 0.1, gy0 - w.h * 1.6, w.x + 0.3, gy0 - w.h, w.x + 0.55, gy0]).fill({ color: 0xffffff, alpha: 0.85 }); this.glowAt(gi++, w.x, gy0 - 0.5, 3.4, 0.5); }
-    // --- hero (or ragdoll)
-    const b = L.boy; const bp = b.pos; const eyes: { x: number; y: number } | null = null; void eyes;
+    // --- hero (or ragdoll). The hero lives in its own Graphics so squash & stretch can deform the whole silhouette.
+    const b = L.boy; const bp = b.pos; const hg = this.heroG; hg.clear();
+    this.fx.update(dt); const sq = this.squash.step(0, dt);
     if (!b.dead) {
-      const blink = b.invuln > 0 && Math.floor(t * 18) % 2 === 0 && b.hurtT <= 0; if (!blink) {
-        const o = drawFigure(g, { x: bp.x, y: bp.y + 0.64, facing: b.facing, speed: Math.min(1, Math.abs(b.vx) / 4.3), phase: b.walkPhase * 4, air: b.onGround ? undefined : b.vy, swing: b.swingProgress() >= 0 ? b.swingProgress() * 0.9 : undefined, dash: b.dashT > 0, hurt: b.hurtT > 0, crouch: b.crouching ? 1 : 0, stab: b.crouching && L.windActive, hold: talking === null && L.bridge.hold > 0, blade: b.hasBlade, t, color: 0x000000 });
-        drawEyes(g, o.head, b.facing, 1, 1); this.glowAt(gi++, o.head.x + b.facing * 0.04, o.head.y, 1.1, 0.9);
-        // the red ribbon on his wrist (white in strict B&W mode)
-        if (o.hand) { let rx = o.hand.x, ry = o.hand.y; for (let i = 1; i <= 4; i++) { const nx = rx - b.facing * 0.1 - b.vx * 0.012 + Math.sin(t * 9 + i) * 0.02, ny2 = ry + 0.05 + i * 0.01 + Math.cos(t * 7 + i) * 0.02; g.moveTo(rx, ry).lineTo(nx, ny2).stroke({ width: 0.045, color: this.accent, alpha: 0.95 }); rx = nx; ry = ny2; } this.glowAt(gi++, o.hand.x, o.hand.y, 0.5, 0.5); }
-        if (b.swingProgress() > 0.18 && b.swingProgress() < 0.6 && o.tip) { g.moveTo(o.tip.x, o.tip.y).lineTo(o.tip.x - b.facing * 0.7, o.tip.y - 0.4).lineTo(o.tip.x - b.facing * 0.9, o.tip.y + 0.35).fill({ color: 0xffffff, alpha: 0.35 }); }
+      const blink = b.invuln > 0 && Math.floor(t * 18) % 2 === 0 && b.hurtT <= 0;
+      const spd = this.speedS.step(Math.min(1, Math.abs(b.vx) / 4.3), dt); const lean = this.leanS.step(b.dashT > 0 ? 0.5 : b.vx / 4.3 * 0.12, dt); const crouch = this.crouchS.step(b.crouching ? 1 : 0, dt);
+      const sy = Math.max(0.7, Math.min(1.3, 1 - sq * 0.06)); const sx = Math.max(0.8, Math.min(1.25, 1 + sq * 0.04));
+      hg.position.set(bp.x, bp.y + 0.64); hg.scale.set(sx, sy);
+      if (!blink) {
+        const o = drawFigure(hg, { x: 0, y: 0, facing: b.facing, speed: spd, phase: b.walkPhase * 4, air: b.onGround ? undefined : b.vy, swing: b.swingProgress() >= 0 ? b.swingProgress() * 0.9 : undefined, dash: b.dashT > 0, hurt: b.hurtT > 0, crouch, lean, stab: b.crouching && L.windActive, hold: talking === null && L.bridge.hold > 0, blade: b.hasBlade, t, color: 0x000000 });
+        const wx = (lx: number, ly: number) => ({ x: bp.x + lx * sx, y: bp.y + 0.64 + ly * sy });
+        const hd = wx(o.head.x, o.head.y); drawEyes(hg, o.head, b.facing, 1, 1); this.glowAt(gi++, hd.x + b.facing * 0.04, hd.y, 1.1, 0.9);
+        // the ribbon on his wrist (white in strict B&W mode, red with the accent toggle) with follow-through
+        if (o.hand) { let rx = o.hand.x, ry = o.hand.y; for (let i = 1; i <= 5; i++) { const nx = rx - b.facing * 0.1 - b.vx * 0.016 + Math.sin(t * 9 + i) * 0.025, ny2 = ry + 0.05 + i * 0.012 + Math.cos(t * 7 + i) * 0.025 - Math.max(0, -b.vy) * 0.004; hg.moveTo(rx, ry).lineTo(nx, ny2).stroke({ width: 0.045, color: this.accent, alpha: 0.95 }); rx = nx; ry = ny2; } const hw = wx(o.hand.x, o.hand.y); this.glowAt(gi++, hw.x, hw.y, 0.5, 0.5); }
+        // dash afterimages
+        if (b.dashT > 0) { this.trail.push({ x: bp.x, y: bp.y + 0.64, f: b.facing, t }); }
       }
     } else { for (const rp of L.ragdoll) { const q = rp.body.getPosition(); const a = rp.body.getAngle(); if (rp.kind === 'head') g.circle(q.x, q.y, rp.w).fill(0x000000); else { const c = Math.cos(a), s = Math.sin(a); const pts = [[-rp.w, -rp.h], [rp.w, -rp.h], [rp.w, rp.h], [-rp.w, rp.h]].flatMap(([x, y]) => [q.x + x * c - y * s, q.y + x * s + y * c]); g.poly(pts).fill(0x000000); } }
       const h = L.ragdoll[1]; if (h) { const q = h.body.getPosition(); this.glowAt(gi++, q.x, q.y, 0.9, Math.max(0, 0.9 - L.deadTimer * 0.7)); } }
+    this.trail = this.trail.filter((p) => t - p.t < 0.22).slice(-7); for (const p of this.trail) { const al = 0.28 * (1 - (t - p.t) / 0.22); drawFigure(g, { x: p.x, y: p.y, facing: p.f, dash: true, lean: 0.5, t, color: 0x000000, alpha: al }); }
+    // blade slash: a bright crescent that outlives the recovery (follow-through) so control returns fast but the swing still reads
+    this.slash.t += dt; if (this.slash.t < 0.5 && !b.dead) { const k = this.slash.t; const sweep = Math.min(1, k / 0.2); const al = 0.6 * (1 - k / 0.5); const f = this.slash.facing; const cx = bp.x, cy = bp.y - 0.25; const a0 = -2.0, a1 = a0 + 2.9 * sweep; const pts: number[] = []; const r1 = 0.95, r2 = 1.55;
+      for (let i = 0; i <= 10; i++) { const a = a0 + (a1 - a0) * (i / 10); pts.push(cx + Math.cos(a) * r2 * f, cy + Math.sin(a) * r2); } for (let i = 10; i >= 0; i--) { const a = a0 + (a1 - a0) * (i / 10) * 0.88; pts.push(cx + Math.cos(a) * r1 * f, cy + Math.sin(a) * r1); } g.poly(pts).fill({ color: 0xffffff, alpha: al }); }
+    this.fx.draw(g);
     // dust motes near the hero for atmosphere
     const rd = rng(401); for (let i = 0; i < 22; i++) { const x = cam.x + (rd() - 0.5) * 30 + Math.sin(t * 0.3 + i) * 0.6, y = cam.y + (rd() - 0.5) * 13 + Math.cos(t * 0.4 + i * 2) * 0.5; g.circle(x, y, 0.025 + rd() * 0.025).fill({ color: 0xffffff, alpha: 0.18 + rd() * 0.2 }); }
     this.glowLayer.visible = settings.bloom;

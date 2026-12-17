@@ -167,7 +167,7 @@ export class Cinematic {
 
 // ---------------------------------------------------------------- menus
 export class Menus {
-  menu!: HTMLElement; set!: HTMLElement; pause!: HTMLElement; ctl!: HTMLElement; end!: HTMLElement; tip!: HTMLElement; toastEl!: HTMLElement; hud!: HTMLElement; zoneEl!: HTMLElement; fade!: HTMLElement; pressure!: HTMLElement;
+  staticEl!: HTMLElement; menu!: HTMLElement; set!: HTMLElement; pause!: HTMLElement; ctl!: HTMLElement; end!: HTMLElement; tip!: HTMLElement; toastEl!: HTMLElement; hud!: HTMLElement; zoneEl!: HTMLElement; fade!: HTMLElement; pressure!: HTMLElement;
   stack: HTMLElement[] = []; cine = new Cinematic();
   constructor(private h: Hooks) {}
   private mk(cls: string, html: string) { const d = document.createElement('div'); d.className = 'overlay ' + cls; d.innerHTML = `<div class="panel">${html}</div>`; root().appendChild(d); return d; }
@@ -176,21 +176,12 @@ export class Menus {
     this.pressure = document.createElement('div'); this.pressure.id = 'pressure'; root().appendChild(this.pressure);
     this.hud = document.createElement('div'); this.hud.id = 'hud'; this.hud.innerHTML = `<div class="lbl">LIFE</div><div class="bar"><div class="fill"></div></div>`; root().appendChild(this.hud);
     this.zoneEl = document.createElement('div'); this.zoneEl.id = 'zone'; root().appendChild(this.zoneEl);
+    this.staticEl = document.createElement('div'); this.staticEl.id = 'static'; this.staticEl.innerHTML = `<div class="lbl">THE UNMAKING</div><div class="bar"><div class="fill"></div></div>`; root().appendChild(this.staticEl);
     this.menu = this.mk('', `<h1>THE SEVERANCE<small>FORWARD ONLY</small></h1><p class="sub">Beyond Scripted NPCs. Every soul down here is a mind, not a script.</p>
-      <div class="col"><button class="btn" data-nav id="m-play">Begin</button><button class="btn" data-nav id="m-set">Settings</button><button class="btn" data-nav id="m-ctl">Controls</button><button class="btn" data-nav id="m-reset">Forget every conversation</button></div>
+      <div class="col"><button class="btn" data-nav id="m-play">Begin</button><button class="btn" data-nav id="m-set">Settings</button><button class="btn" data-nav id="m-ctl">How to play</button><button class="btn" data-nav id="m-reset">Forget every conversation</button></div>
       <p class="hint" id="m-brain" style="margin-top:18px;text-align:center"></p><p class="hint" style="text-align:center">Best in Chrome / Edge · keyboard & mouse or controller · F2 opens the NPC Brain Inspector</p>`);
-    this.pause = this.mk('', `<h1 style="font-size:44px">PAUSED</h1><div class="col"><button class="btn" data-nav id="p-res">Resume</button><button class="btn" data-nav id="p-set">Settings</button><button class="btn" data-nav id="p-ctl">Controls</button><button class="btn" data-nav id="p-rst">Restart run</button><button class="btn" data-nav id="p-quit">Title</button></div>`);
-    this.ctl = this.mk('', `<h2>Controls</h2><table class="ctl">
-      <tr><td>Move</td><td><span class="kbd">A</span><span class="kbd">D</span> / arrows · Left stick / D-pad</td></tr>
-      <tr><td>Jump</td><td><span class="kbd">Space</span> <span class="kbd">W</span> · A (hold = higher)</td></tr>
-      <tr><td>Blade</td><td><span class="kbd">J</span> or left click · X</td></tr>
-      <tr><td>Dash (brief invulnerable)</td><td><span class="kbd">Shift</span> · B / LT</td></tr>
-      <tr><td>Crouch / anchor in wind</td><td><span class="kbd">S</span> · stick down</td></tr>
-      <tr><td>Speak / use / hold a lever</td><td><span class="kbd">E</span> (hold) · Y (hold)</td></tr>
-      <tr><td>Pause · Inspector</td><td><span class="kbd">Esc</span> · <span class="kbd">F2</span> · Start · Back</td></tr>
-      <tr><td>In conversation</td><td>Say anything. Type, pick a thought, or speak 🎤 (X). B / Esc to leave</td></tr></table>
-      <p class="hint">Forward only: the static eats everything behind you. Standing still makes it faster.</p>
-      <div class="col" style="margin-top:14px"><button class="btn" data-nav data-back>Back</button></div>`);
+    this.pause = this.mk('', `<h1 style="font-size:44px">PAUSED</h1><div class="col"><button class="btn" data-nav id="p-res">Resume</button><button class="btn" data-nav id="p-set">Settings</button><button class="btn" data-nav id="p-ctl">How to play</button><button class="btn" data-nav id="p-rst">Restart run</button><button class="btn" data-nav id="p-quit">Title</button></div>`);
+    this.ctl = this.mk('howto', this.howtoHTML());
     this.end = this.mk('', `<h1 id="end-title" style="font-size:46px"></h1><p class="sub serif" id="end-text" style="max-width:720px;font-size:25px;line-height:1.4"></p><p class="hint" id="end-stats" style="text-align:center"></p><div class="col"><button class="btn" data-nav id="e-again">Walk again</button><button class="btn" data-nav id="e-title">Title</button></div>`);
     this.buildSettings();
     this.tip = document.createElement('div'); this.tip.id = 'hud-tip'; root().appendChild(this.tip);
@@ -207,6 +198,46 @@ export class Menus {
     inspector.init(); dialogue.init(); this.cine.init();
     fetch('/api/status').then((r) => r.json()).then((j) => { $('#m-brain').textContent = j.keyPresent ? `NPC brain: free cloud models (${j.models[0] ?? '?'}) with offline fallback` : 'NPC brain: offline (add OPENROUTER_API_KEY to .env for cloud AI)'; }).catch(() => { $('#m-brain').textContent = 'NPC brain: offline fallback'; });
   }
+
+  private howtoHTML(): string {
+    const k = (t: string, cls = '') => `<span class="key ${cls}">${t}</span>`;
+    return `<h2>How to play</h2>
+      <div class="rules">
+        <div><b>FORWARD ONLY</b>The Unmaking eats everything behind you. Stand still and it speeds up.</div>
+        <div><b>LIFE</b>A thin bar appears when you are hurt. Lanterns heal you and save your place. You can never run out of tries.</div>
+        <div><b>SPEAK TO EVERYONE</b>They are minds, not scripts. They remember what you say, and your words change the world.</div>
+      </div>
+      <div class="cols">
+        <div class="kb"><h3>Keyboard &amp; mouse</h3>
+          <div class="kgrid">
+            <div class="kc c1 r1">${k('W')}<i>jump</i></div><div class="kc c0 r2">${k('A')}<i>left</i></div><div class="kc c1 r2">${k('S')}<i>crouch</i></div><div class="kc c2 r2">${k('D')}<i>right</i></div>
+            <div class="kc c4 r1">${k('E')}<i>speak · use · hold</i></div><div class="kc c5 r1">${k('J')}<i>blade</i></div><div class="kc c6 r1">${k('Click', 'wide')}<i>blade</i></div>
+            <div class="kc c0 r3 span3">${k('Space', 'xl')}<i>jump (hold = higher)</i></div><div class="kc c4 r2 span2">${k('Shift', 'wide')}<i>dash · invulnerable</i></div>
+            <div class="kc c4 r3">${k('Esc')}<i>pause</i></div><div class="kc c5 r3">${k('F2')}<i>NPC brain</i></div><div class="kc c6 r3">${k('H')}<i>this guide</i></div>
+          </div></div>
+        <div class="pad"><h3>Controller</h3>
+          <svg viewBox="0 0 440 290" width="100%"><g fill="none" stroke="#bdbdbd" stroke-width="1.6">
+            <path d="M120 60 Q80 60 60 120 Q40 190 70 215 Q100 235 130 195 L165 160 L275 160 L310 195 Q340 235 370 215 Q400 190 380 120 Q360 60 320 60 Z"/>
+            <circle cx="140" cy="112" r="22"/><circle cx="140" cy="112" r="9" fill="#e9e9e9"/><circle cx="268" cy="165" r="18"/>
+            <circle cx="330" cy="112" r="11"/><circle cx="352" cy="90" r="11"/><circle cx="308" cy="90" r="11"/><circle cx="330" cy="68" r="11"/>
+            <path d="M98 150 h24 M110 138 v24"/></g>
+          <g fill="#fff" font-family="Jost" font-size="12" letter-spacing="1">
+            <text x="330" y="116" text-anchor="middle" font-size="11">A</text><text x="352" y="94" text-anchor="middle" font-size="11">B</text><text x="308" y="94" text-anchor="middle" font-size="11">X</text><text x="330" y="72" text-anchor="middle" font-size="11">Y</text></g>
+          <g fill="#bdbdbd" font-family="Jost" font-size="12.5" letter-spacing="1" text-anchor="middle">
+            <text x="140" y="40">LEFT STICK · move · crouch</text>
+            <text x="220" y="258">A jump · B dash · X blade · Y speak or hold</text>
+            <text x="220" y="278">LT also dashes · Start pause · Back brain</text></g></svg>
+          <p class="hint" style="margin:6px 0 0">In conversation: D-pad + A to choose a thought · X to speak · B to leave</p></div>
+      </div>
+      <div class="col" style="margin-top:12px"><button class="btn" data-nav data-back id="howto-btn">Back</button></div>`;
+  }
+  /** First-run guide shown once after the prologue. */
+  showHowTo(onGo: () => void) {
+    const btn = this.ctl.querySelector<HTMLButtonElement>('#howto-btn')!; btn.textContent = 'Walk forward';
+    this.howtoCb = () => { btn.textContent = 'Back'; onGo(); };
+    this.stack = [this.ctl]; this.show(this.ctl);
+  }
+  setStatic(gap: number, show: boolean) { const f = Math.max(0, Math.min(1, 1 - gap / 40)); this.staticEl.style.opacity = show && gap < 40 ? String(0.25 + f * 0.75) : '0'; ($('.fill', this.staticEl) as HTMLElement).style.width = `${f * 100}%`; this.staticEl.classList.toggle('danger', gap < 12); }
 
   private buildSettings() {
     const rng = (k: string, label: string) => `<div class="row"><label>${label}</label><input data-nav type="range" min="0" max="1" step="0.05" data-k="${k}"></div>`;
@@ -246,7 +277,8 @@ export class Menus {
 
   private show(el: HTMLElement) { [this.menu, this.pause, this.set, this.ctl, this.end].forEach((e) => e.classList.remove('show')); el.classList.add('show'); padNav.setActive(el); padNav.onX = null; padNav.onBack = () => this.back(); }
   open(el: HTMLElement) { if (el === this.set) this.syncSettings(); this.stack.push(el); this.show(el); sfx.confirm(); }
-  back() { if (this.stack.length > 1) { this.stack.pop(); this.show(this.stack[this.stack.length - 1]); } else if (this.stack[0] === this.pause) { this.closeAll(); this.h.onResume(); } }
+  howtoCb: (() => void) | null = null;
+  back() { if (this.howtoCb) { const cb = this.howtoCb; this.howtoCb = null; this.closeAll(); cb(); return; } if (this.stack.length > 1) { this.stack.pop(); this.show(this.stack[this.stack.length - 1]); } else if (this.stack[0] === this.pause || this.stack[0] === this.ctl) { this.closeAll(); this.h.onResume(); } }
   closeAll() { this.stack = []; [this.menu, this.pause, this.set, this.ctl, this.end].forEach((e) => e.classList.remove('show')); padNav.setActive(null); }
   showTitle() { this.stack = [this.menu]; this.show(this.menu); }
   showPause() { this.stack = [this.pause]; this.show(this.pause); }

@@ -34,6 +34,7 @@ export class Level {
     snap.killed.forEach((k) => this.killed.add(k)); this.maskCorrect = typeof flags.maskCorrect === 'number' ? flags.maskCorrect : 1; this.flags.maskCorrect = this.maskCorrect;
     const w = this.world;
     for (const c of def.ground) { const b = w.createBody({ type: 'static' }); b.createFixture({ shape: new planck.Chain(c.pts.map((p) => new Vec2(p[0], p[1])), false), friction: 0.8, filterCategoryBits: CAT.WORLD, filterMaskBits: 0xffff, userData: { kind: 'ground' } }); }
+    for (const k of def.blocks) { const gy = this.groundYAt(def, k.x); const b = w.createBody({ type: 'static', position: new Vec2(k.x, gy - k.h / 2) }); b.createFixture({ shape: new planck.Box(k.w / 2, k.h / 2), friction: 0.4, filterCategoryBits: CAT.WORLD, filterMaskBits: 0xffff, userData: { kind: 'block' } }); }
     for (const s of def.shards) { if (s.group === 'alt' && !this.flags.marrowFail) { this.shards.push({ ...s, body: null, state: 'gone', t: 0, fall: 0 }); continue; } this.shards.push({ ...s, body: this.makeShard(s.x, s.y, s.w), state: 'solid', t: 0, fall: 0 }); }
     for (const b of def.bells) this.bells.push({ ...b, ang: 0, px: b.x, py: b.y + b.len, lastSign: 0 });
     for (const s of def.stalkers) if (!this.killed.has(s.id)) this.stalkers.push(this.makeStalker(s.id, s.x, s.range));
@@ -49,6 +50,7 @@ export class Level {
     w.on('begin-contact', (c) => this.contact(c, true)); w.on('end-contact', (c) => this.contact(c, false));
   }
 
+  private groundYAt(d: LevelDef, x: number) { for (const c of d.ground) if (x >= c.pts[0][0] && x <= c.pts[c.pts.length - 1][0]) return c.pts[0][1]; return d.ground[0].pts[0][1]; }
   groundY(x: number): number {
     let best = Infinity;
     for (const c of this.def.ground) for (let i = 0; i < c.pts.length - 1; i++) { const [x0, y0] = c.pts[i], [x1, y1] = c.pts[i + 1]; if (x >= Math.min(x0, x1) && x <= Math.max(x0, x1) && x1 !== x0) best = Math.min(best, y0 + ((y1 - y0) * (x - x0)) / (x1 - x0)); }
@@ -216,8 +218,8 @@ export class Level {
     const sb = b.swingBox(); if (sb && !b.swingHit.has(c) && p.x + 0.3 > sb.x0 && p.x - 0.3 < sb.x1 && p.y + 0.62 > sb.y0 && p.y - 0.62 < sb.y1) { b.swingHit.add(c); this.hurt(c, 1, bp.x); }
   }
   hurt(c: Stalker, dmg: number, fromX: number) {
-    this.events.push({ t: 'hit', who: 'stalker' }); c.hitFlash = 0.15; const dir = c.body.getPosition().x < fromX ? -1 : 1; c.body.setLinearVelocity(new Vec2(dir * 6, -3)); c.state = 'stagger'; c.t = 0; c.hp -= dmg;
-    if (c.hp <= 0) { c.state = 'dying'; this.killed.add(c.id); this.events.push({ t: 'kill', who: 'stalker' }); }
+    this.events.push({ t: 'hit', who: 'stalker', x: c.body.getPosition().x, y: c.body.getPosition().y }); c.hitFlash = 0.15; const dir = c.body.getPosition().x < fromX ? -1 : 1; c.body.setLinearVelocity(new Vec2(dir * 6, -3)); c.state = 'stagger'; c.t = 0; c.hp -= dmg;
+    if (c.hp <= 0) { c.state = 'dying'; this.killed.add(c.id); this.events.push({ t: 'kill', who: 'stalker', x: c.body.getPosition().x, y: c.body.getPosition().y }); }
   }
 
   // ------------------------------------------------------------------ the First Discard

@@ -6,15 +6,18 @@ import { Controls, Actions } from '../systems/input';
 import { settings, onSettingsChange } from '../settings';
 import { layout, applyCss } from '../display';
 import { Menus, dialogue, inspector } from '../ui/ui';
+import { Tutor } from '../ui/tutor';
 import { sfx, audioCtx, startAmbience, stopAmbience, setMood, setHeartbeat } from '../systems/audio';
 import { cards, mindFor, resetRun, arbiterVerdict, Reply, Telemetry } from '../ai/mind';
 import { DT } from '../sim/core';
 
 type Mode = 'title' | 'play' | 'ended';
+// hit-stop table (frames @60fps): weak -> climactic. Capped per second so rapid combos never feel laggy.
+const HITSTOP: Record<string, number> = { hit: 3, kill: 6, hurt: 4, sealHit: 9 }; const HS_CAP = 14;
 const STEP = 1000 / 60;
 
 export class Game {
-  view!: WorldView; level!: Level; controls!: Controls; menus!: Menus; mode: Mode = 'title';
+  tutor!: Tutor; trauma = 0; punch = 0; wakeLock = 0; hsFrames = 0; hsT = 0; view!: WorldView; level!: Level; controls!: Controls; menus!: Menus; mode: Mode = 'title';
   acc = 0; pending = { jumpPressed: false, jumpReleased: false, attackPressed: false, hop: false, interact: false };
   story: { flags: Flags; deaths: number; startedAt: number; idle: number; talkedTo: Set<string> } = { flags: {}, deaths: 0, startedAt: 0, idle: 0, talkedTo: new Set() };
   cam: Cam = { x: 4, y: 5.05, zoom: 1.2, shake: 0 }; freeze = 0; talkingId: string | null = null; lastZoom = 1.2; t = 0; respawning = false; arbiterTimer = 0; endShown = false; bossHandled = false;
@@ -26,7 +29,7 @@ export class Game {
     this.view = new WorldView(this.app, def); this.relayout();
     this.controls = new Controls(() => canvas, (cx, cy) => ({ x: cx, y: cy }));
     this.menus = new Menus({ onPlay: () => this.beginRun(true), onResume: () => { this.acc = 0; }, onQuit: () => { this.mode = 'title'; dialogue.close(); stopAmbience(); this.resetLevel(); }, onRestart: () => this.beginRun(false), applyDisplay: () => this.relayout() });
-    this.menus.init(); this.resetLevel(); this.menus.showTitle();
+    this.menus.init(); this.tutor = new Tutor(document.getElementById('ui')!); this.resetLevel(); this.menus.showTitle();
     window.addEventListener('resize', () => this.relayout()); onSettingsChange(() => this.relayout());
     this.app.ticker.add((tk) => this.frame(Math.min(tk.deltaMS, 100)));
   }
@@ -34,8 +37,9 @@ export class Game {
   resetLevel(flags: Flags = {}) { this.level = new Level(def, freshSnapshot(), flags); this.cam.x = this.level.boy.pos.x; }
 
   beginRun(prologue: boolean) {
-    resetRun(); this.story = { flags: {}, deaths: 0, startedAt: performance.now(), idle: 0, talkedTo: new Set() }; this.resetLevel(); this.mode = 'play'; this.endShown = false; this.bossHandled = false; this.arbiterTimer = 0;
-    const go = () => { this.mode = 'play'; this.story.startedAt = performance.now(); this.acc = 0; audioCtx(); startAmbience(); const z = def.zones[0]; this.menus.zoneCard(z.name, z.objective); };
+    resetRun(); this.story = { flags: {}, deaths: 0, startedAt: performance.now(), idle: 0, talkedTo: new Set() }; this.resetLevel(); this.mode = 'play'; this.endShown = false; this.bossHandled = false; this.arbiterTimer = 0; this.tutor.reset();
+    const start = () => { this.mode = 'play'; this.story.startedAt = performance.now(); this.acc = 0; audioCtx(); startAmbience(); this.view.wake(); this.wakeLock = 1.25; this.lastZoom = 1.65; const z = def.zones[0]; this.menus.zoneCard(z.name, z.objective); };
+    const go = () => { if (!localStorage.getItem('wox.seenHowTo')) { localStorage.setItem('wox.seenHowTo', '1'); this.menus.showHowTo(start); } else start(); };
     this.mode = 'play'; if (prologue) this.menus.cine.play(go); else go();
   }
 
@@ -75,6 +79,7 @@ export class Game {
   frame(dtMs: number) {
     this.t += dtMs; const a = this.controls.poll(); const L = this.level; const blocked = this.menus.blocking;
     if (a.inspectorPressed) inspector.toggle();
+    if (a.helpPressed && !blocked && this.mode === 'play') { this.menus.open(this.menus.ctl); }
     if (this.mode === 'title') { this.cam.x = 4 + Math.sin(this.t / 4000) * 2.5; this.cam.y = 5.05; this.cam.zoom = 1.1 + Math.sin(this.t / 9000) * 0.03; this.view.update(L, this.cam, dtMs / 1000, null, { wallGap: 99 }); return; }
     if (a.pausePressed && !blocked && this.mode === 'play' && !this.respawning) { this.menus.showPause(); }
     if (!blocked && this.mode === 'play') this.menus.tipText(this.promptText());
@@ -84,9 +89,9 @@ export class Game {
       const live = !this.menus.blocking || dialogue.active; // world keeps ticking during dialogue (static never rests)
       if (live) {
         const inDlg = dialogue.active; this.pending.jumpPressed ||= a.jumpPressed && !inDlg; this.pending.jumpReleased ||= a.jumpReleased; this.pending.attackPressed ||= a.attackPressed && !inDlg; this.pending.hop ||= a.hop && !inDlg; this.pending.interact ||= a.interactPressed && !inDlg;
-        this.acc = Math.min(this.acc + dtMs, 100);
+        this.acc = Math.min(this.acc + dtMs, 100); if (this.wakeLock > 0) this.wakeLock -= dtMs / 1000;
         while (this.acc >= STEP) {
-          const s: Actions = inDlg ? this.idleActions() : { ...a, jumpPressed: this.pending.jumpPressed, jumpReleased: this.pending.jumpReleased, attackPressed: this.pending.attackPressed, hop: this.pending.hop };
+          const s: Actions = inDlg || this.wakeLock > 0 ? this.idleActions() : { ...a, jumpPressed: this.pending.jumpPressed, jumpReleased: this.pending.jumpReleased, attackPressed: this.pending.attackPressed, hop: this.pending.hop };
           this.pending = { jumpPressed: false, jumpReleased: false, attackPressed: false, hop: false, interact: false }; L.step(s); this.acc -= STEP; this.handleEvents();
           if (this.mode !== 'play') break;
         }
@@ -95,14 +100,12 @@ export class Game {
     }
     this.afterStep(dtMs / 1000, a);
   }
-  private idleActions(): Actions { return { x: 0, down: false, up: false, hop: false, interactHeld: false, grabHeld: false, throwPressed: false, aimStick: null, jumpHeld: false, jumpPressed: false, jumpReleased: false, attackPressed: false, interactPressed: false, commandPressed: false, pausePressed: false, inspectorPressed: false, aim: null }; }
+  private idleActions(): Actions { return { x: 0, down: false, up: false, hop: false, interactHeld: false, grabHeld: false, throwPressed: false, aimStick: null, jumpHeld: false, jumpPressed: false, jumpReleased: false, attackPressed: false, interactPressed: false, commandPressed: false, pausePressed: false, inspectorPressed: false, helpPressed: false, aim: null }; }
 
   private promptText(): string | null {
     const L = this.level; const b = L.boy; if (b.dead || dialogue.active) return null; const bx = b.pos.x; const c = this.controls;
     if (!L.flags.gateOpen && bx > 85 && bx < 92) { let near = false; L.def.gate.masks.forEach((mx) => { if (Math.abs(bx - mx) < 0.9) near = true; }); if (near) return `[${c.glyph('interact')}] touch the mask`; }
-    if (!L.flags.bridgeOpen && !L.marrow.failed && Math.abs(bx - L.def.bridge.plateX) < 1.4 && L.marrow.holding) return `Hold [${c.glyph('interact')}] on the lever`;
     const id = this.nearestNpc(); if (id) return `[${c.glyph('talk')}] speak to ${cards[id].name}`;
-    if (!b.hasBlade && bx < L.def.blade.x - 1) return 'Forward.';
     return null;
   }
   private interact() { const L = this.level; if (L.boy.dead) return; if (L.interact()) return;
@@ -111,15 +114,16 @@ export class Game {
 
   private handleEvents() {
     const L = this.level; const ev = L.events.splice(0);
+    for (const e of ev) { this.view.handle(e, L); this.tutor.note(e); const hs = HITSTOP[e.t]; if (hs) this.hitstop(hs); this.addTrauma(e.t); }
     for (const e of ev) switch (e.t) {
       case 'jump': sfx.jump(); break; case 'land': if (e.v > 3) sfx.land(e.v); break; case 'step': sfx.step(); break; case 'swing': sfx.swing(); break; case 'dash': sfx.dash(); break;
-      case 'hit': sfx.hit(); this.freeze = 3; this.cam.shake = Math.max(this.cam.shake, 0.4); break; case 'kill': sfx.hit(); break;
-      case 'hurt': sfx.hurt(); this.cam.shake = Math.max(this.cam.shake, 0.8); break;
+      case 'hit': sfx.hit(); break; case 'kill': sfx.hit(); this.punch = 0.05; break;
+      case 'hurt': sfx.hurt(); break;
       case 'die': sfx.die(); setHeartbeat(0); this.story.deaths++; break;
       case 'pickup': sfx.pickup(); this.menus.toast('The chipped blade'); break; case 'lantern': sfx.lantern(); this.menus.toast('A lantern remembers you'); break;
-      case 'chime': sfx.chime(0.8); this.cam.shake = Math.max(this.cam.shake, 0.5); break; case 'shatter': sfx.shatter(); break; case 'gate': sfx.gate(); this.menus.toast('The gate opens'); break;
+      case 'chime': sfx.chime(0.8); break; case 'shatter': sfx.shatter(); break; case 'gate': sfx.gate(); this.menus.toast('The gate opens'); break;
       case 'maskWrong': sfx.maskWrong(); this.menus.toast('The static surges'); break; case 'maskRight': sfx.maskRight(); break; case 'bridge': sfx.bridge(); if (e.state === 'open') this.menus.toast('The bridge holds'); if (e.state === 'collapsed') this.menus.toast('The bridge falls'); break;
-      case 'rubble': sfx.rubble(); break; case 'wind': sfx.gust(); break; case 'growl': sfx.growl(e.who); break; case 'wave': sfx.wave(); break; case 'sealHit': sfx.seal(); this.cam.shake = 1.2; this.menus.toast(e.left > 0 ? `The Seal cracks (${e.left})` : 'The Seal breaks'); break;
+      case 'rubble': sfx.rubble(); break; case 'wind': sfx.gust(); break; case 'growl': sfx.growl(e.who); break; case 'wave': sfx.wave(); break; case 'sealHit': sfx.seal(); this.punch = 0.08; this.menus.toast(e.left > 0 ? `The Seal cracks (${e.left})` : 'The Seal breaks'); break;
       case 'zone': { const z = def.zones.find((q) => q.name === e.name); if (z && this.mode === 'play') this.menus.zoneCard(z.name, z.objective); break; }
       case 'wallHit': this.menus.toast('The static takes you'); break;
       case 'bossIntro': if (!this.bossHandled) { this.bossHandled = true; this.startBossIntro(); } break;
@@ -127,6 +131,10 @@ export class Game {
       case 'arbiter': this.startArbiter(); break;
     }
   }
+
+  private hitstop(frames: number) { const now = performance.now(); if (now - this.hsT > 1000) { this.hsT = now; this.hsFrames = 0; } if (this.hsFrames + frames > HS_CAP) return; this.hsFrames += frames; this.freeze = Math.max(this.freeze, frames); }
+  /** Trauma model: shake = trauma^2, decays smoothly; impacts add (no per-hit reset pulse). */
+  private addTrauma(t: string) { const add: Record<string, number> = { hit: 0.22, kill: 0.3, hurt: 0.45, chime: 0.16, sealHit: 0.7, die: 0.5, rubble: 0.2, shatter: 0.12, wave: 0.12, dash: 0.05, land: 0.03, gate: 0.35, bridge: 0.3, maskWrong: 0.5 }; if (add[t]) this.trauma = Math.min(1, this.trauma + add[t]); }
 
   // ------------------------------------------------------------------ boss + final lock
   private startBossIntro() {
@@ -152,12 +160,16 @@ export class Game {
   private afterStep(dt: number, _a: Actions) {
     const L = this.level; const b = L.boy; Object.assign(this.story.flags, L.flags);
     if (L.needsRespawn && !this.respawning && this.mode === 'play') { this.respawning = true; this.menus.blackout(true); window.setTimeout(() => { this.story.idle += L.idleT; const next = new Level(def, L.snapshot(), this.story.flags); this.level = next; this.cam.x = next.boy.pos.x; this.acc = 0; this.menus.blackout(false); this.respawning = false; }, 520); }
-    // camera
-    const tgt = b.dead && L.ragdoll[0] ? L.ragdoll[0].body.getPosition() : b.pos; const look = b.dead ? 0 : b.facing * 2.6 + b.vx * 0.12;
-    let zt = 1; for (const z of def.zoom) { if (tgt.x >= z.x) zt = z.z; } if (L.boss.active || L.boss.intro) zt = 0.72; this.lastZoom += (zt - this.lastZoom) * Math.min(1, dt * 1.2);
-    this.cam.x += (tgt.x + look - this.cam.x) * Math.min(1, dt * 4.5); const ty = 5.05 + Math.max(-3, Math.min(3, (tgt.y - 7.4) * 0.55)); this.cam.y += (ty - this.cam.y) * Math.min(1, dt * 3); this.cam.zoom = this.lastZoom;
-    this.cam.shake = Math.max(L.shake * 1.8, this.cam.shake * 0.9) * settings.shake;
+    // camera: soft follow + lookahead; during a conversation it frames both speakers and pushes in slightly
+    const tgt = b.dead && L.ragdoll[0] ? L.ragdoll[0].body.getPosition() : b.pos; let look = b.dead ? 0 : b.facing * 2.6 + b.vx * 0.12; let zt = 1; for (const z of def.zoom) { if (tgt.x >= z.x) zt = z.z; } if (L.boss.active || L.boss.intro) zt = 0.72;
+    let camTargetX = tgt.x + look;
+    if (this.talkingId && !b.dead) { const n = def.npcs.find((q) => q.id === this.talkingId); if (n && Math.abs(n.x - b.pos.x) < 16) { camTargetX = (b.pos.x + n.x) / 2; zt *= 1.1; } }
+    this.lastZoom += (zt - this.lastZoom) * Math.min(1, dt * 1.4); this.punch *= Math.max(0, 1 - dt * 7);
+    this.cam.x += (camTargetX - this.cam.x) * Math.min(1, dt * 4.5); const ty = 5.05 + Math.max(-3, Math.min(3, (tgt.y - 7.4) * 0.55)); this.cam.y += (ty - this.cam.y) * Math.min(1, dt * 3); this.cam.zoom = this.lastZoom + this.punch;
+    this.trauma = Math.max(this.trauma, Math.min(1, L.shake * 0.8)); this.trauma = Math.max(0, this.trauma - dt * 1.15); this.cam.shake = this.trauma * this.trauma * 3.2 * settings.shake;
     this.view.update(L, this.cam, dt, this.talkingId, { wallGap: L.gap });
+    this.tutor.update(L, this.controls, this.t / 1000, (performance.now() - this.story.startedAt) / 1000 - (this.wakeLock > 0 ? 0 : 0), b.crouching, this.story.talkedTo.size > 0, this.mode === 'play' && !this.menus.blocking && this.wakeLock <= 0);
+    this.menus.setStatic(L.gap, this.mode === 'play');
     // HUD + audio mood
     const frac = b.hp / b.maxHp; this.menus.setHealth(frac, this.mode === 'play' && (frac < 0.999 || b.invuln > 0)); this.menus.setPressure(1 - L.gap / 22);
     setMood({ wall: Math.max(0, 1 - L.gap / 26), tension: Math.max(0, 1 - L.gap / 14) + (L.boss.active ? 0.6 : 0), wind: L.windActive ? 1 : 0 });

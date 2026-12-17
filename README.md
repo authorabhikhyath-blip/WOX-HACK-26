@@ -26,6 +26,20 @@ Optional: `npm run build && npm run preview` serves the optimised build with the
 | Pause · NPC Brain Inspector | Esc · F2 | Start · Back |
 In conversation: type anything, pick a thought, or speak (🎤 / X). Esc / B leaves. Home screen → Settings has resolution, render quality, grain, audio output & input device, brain mode.
 
+## Progress showcase
+Screenshots of every key moment plus animated clips: **[docs/PROGRESS.md](docs/PROGRESS.md)**. Regenerate them any time with the game running:
+```bash
+npm run dev          # terminal 1
+npm run capture      # terminal 2: stills + GIFs into docs/  (needs Chrome and ffmpeg on PATH)
+npm run e2e          # full browser playthrough with the real AI
+```
+
+## How the game teaches itself
+No tutorial screens. A first-run **How to Play** card (keyboard + controller layout + the three core rules; reopen with **H**), then
+contextual hints appear one at a time at the moment of need, with keycaps matching your device, and vanish once you do the thing:
+move → jump (a wall you must clear) → crumbling shards → blade → slash → dash (before the bells) → crouch (in the wind) → speak → hold the lever.
+HUD: life bar (bottom-left, hidden when full), the Unmaking meter (bottom-right), zone title cards (top).
+
 ## What is in the MVP (mapped to the story doc)
 | Doc | Implemented |
 |---|---|

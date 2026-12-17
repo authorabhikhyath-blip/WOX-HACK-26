@@ -3,7 +3,7 @@ import { Level, freshSnapshot } from '../src/game/sim/level';
 import { severance } from '../src/game/levels/severance';
 import type { Actions } from '../src/game/systems/input';
 
-const base = (): Actions => ({ x: 0, down: false, up: false, hop: false, interactHeld: false, grabHeld: false, throwPressed: false, aimStick: null, jumpHeld: false, jumpPressed: false, jumpReleased: false, attackPressed: false, interactPressed: false, commandPressed: false, pausePressed: false, inspectorPressed: false, aim: null });
+const base = (): Actions => ({ x: 0, down: false, up: false, hop: false, interactHeld: false, grabHeld: false, throwPressed: false, aimStick: null, jumpHeld: false, jumpPressed: false, jumpReleased: false, attackPressed: false, interactPressed: false, commandPressed: false, pausePressed: false, inspectorPressed: false, helpPressed: false, aim: null });
 let L = new Level(severance, freshSnapshot());
 let jh = false, deaths = 0; const cp: string[] = [];
 function press(a: Partial<Actions>) { const x = { ...base(), ...a }; x.jumpPressed = !!x.jumpHeld && !jh; x.jumpReleased = !x.jumpHeld && jh; x.hop = x.jumpPressed && !x.up; jh = !!x.jumpHeld; L.step(x); for (const e of L.events.splice(0)) if (e.t === 'die') { deaths++; cp.push(`die(${e.cause})@${L.boy.pos.x.toFixed(0)}`); } if (deaths > 8) throw new Error('too many deaths: ' + cp.join(' ')); if (L.needsRespawn) { const f = { ...L.flags }; L = new Level(severance, L.snapshot(), f); } }
@@ -15,6 +15,7 @@ function runTo(x: number, max = 9000) {
     const b = L.boy, px = b.pos.x; let jump = false, atk = false, down = false;
     const gy = L.groundY(px + 1.6); const hasFloorAhead = L.shards.some((s) => s.state !== 'gone' && Math.abs(px + 0.55 - s.x) < s.w / 2) || L.def.ground.some((g) => px + 0.55 >= g.pts[0][0] && px + 0.55 <= g.pts[g.pts.length - 1][0]) || (L.bridge.body && px > 175 && px < 195);
     if (b.onGround && !hasFloorAhead) jump = true;
+    for (const k of L.def.blocks) if (b.onGround && k.x - px > 0.2 && k.x - px < 1.5) jump = true;
     // hop up onto raised shards
     for (const s of L.shards) if (s.state !== 'gone' && s.y < b.pos.y + 0.64 - 0.3 && Math.abs(px + 1.6 - s.x) < s.w / 2 + 1) jump = jump || b.onGround;
     const st = L.stalkers.find((q) => q.state !== 'dying' && Math.abs(q.body.getPosition().x - px) < 2.0 && Math.abs(q.body.getPosition().y - b.pos.y) < 1.5); if (st) atk = true;
@@ -29,8 +30,8 @@ function runTo(x: number, max = 9000) {
 function idle(n: number) { for (let i = 0; i < n; i++) press({ x: 0 }); }
 
 // 1. Zone 1: blade, shards over the pit, stalkers
-runTo(12); log('blade=' + L.boy.hasBlade);
-runTo(36); log('crossed shards (hp ' + L.boy.hp + ')');
+runTo(12); log('blade (should be false before the crossing)=' + L.boy.hasBlade);
+runTo(36); log('crossed shards (hp ' + L.boy.hp + ')'); runTo(43); log('blade now=' + L.boy.hasBlade);
 runTo(80); log('arrived at Vane; stalkers left ' + L.stalkers.filter((s) => s.state !== 'dying').length);
 // 2. Puzzle 1: AI action OPEN_GATE (simulate Vane being convinced)
 console.log('world_action ->', L.applyWorldAction('vane', 'OPEN_GATE', 60)); for (let i = 0; i < 200; i++) press({ x: 0 }); log('gate open=' + L.flags.gateOpen);
@@ -45,6 +46,8 @@ log('bridge ' + L.bridge.state);
 runTo(197); log('crossed the bridge');
 // 5. Zone 3: Sera, boss
 runTo(236); log('boss intro? ' + L.boss.intro); L.startBoss(); L.allies.vane = true;
-for (let i = 0; i < 4000 && !L.boss.arbiter && !L.boy.dead; i++) { const w = L.waves.find((q) => q.x > L.boy.pos.x && q.x - L.boy.pos.x < 3.4); const x = L.boy.pos.x; press({ x: x < 257.2 ? 1 : 0, jumpHeld: !!w && L.boy.onGround, attackPressed: x > 256 && i % 9 === 0 }); if (L.boy.dead) break; }
+for (let i = 0; i < 4000 && !L.boss.arbiter && !L.boy.dead; i++) { const w = L.waves.find((q) => q.x > L.boy.pos.x && q.x - L.boy.pos.x < 3.4); const x = L.boy.pos.x; const st2 = L.stalkers.find((q) => q.state !== 'dying' && Math.abs(q.body.getPosition().x - x) < 2.0 && Math.abs(q.body.getPosition().y - L.boy.pos.y) < 1.5); press({ x: x < 257.2 ? 1 : 0, jumpHeld: !!w && L.boy.onGround, attackPressed: (x > 256 || !!st2) && i % 9 === 0 }); if (L.boy.dead) break; }
 log(`boss: seal left=${L.boss.seal} arbiter=${L.boss.arbiter} shield=${L.boss.shield.toFixed(1)}`);
 console.log('deaths:', deaths, cp.join(' '));
+
+if (!L.boss.arbiter) { console.error('FAIL: boss/arbiter not reached'); process.exit(1); } console.log('PASS: full level playthrough reached the Arbiter');
